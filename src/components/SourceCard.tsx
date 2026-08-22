@@ -35,13 +35,10 @@ export default function SourceCard({
   accountNumber: string;
   assignedNumber?: string;
   assignedProvider?: string;
-  platform?: "vapi" | "11labs";
+  platform?: "vapi";
 }) {
-  const platformLabel = platform === "11labs" ? "ElevenLabs" : "Vapi";
-  const platformClass =
-    platform === "11labs"
-      ? "bg-violet-100 text-violet-700"
-      : "bg-sky-100 text-sky-700";
+  const platformLabel = "Vapi";
+  const platformClass = "bg-sky-100 text-sky-700";
   const providerLabel =
     assignedProvider === "twilio"
       ? "Twilio"

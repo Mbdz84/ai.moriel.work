@@ -33,7 +33,7 @@ export async function saveSources(formData: FormData) {
   const rows = ids.map((assistant_id) => ({
     business_id: businessId,
     assistant_id,
-    provider: get("provider", assistant_id) === "11labs" ? "11labs" : "vapi",
+    provider: "vapi",
     label: get("label", assistant_id),
     agent_name: get("agent_name", assistant_id) || null,
     from_number: get("from_number", assistant_id) || null,

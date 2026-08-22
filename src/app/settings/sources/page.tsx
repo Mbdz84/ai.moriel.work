@@ -2,10 +2,6 @@ import { redirect } from "next/navigation";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { getActiveBusiness, isAdmin } from "@/lib/tenant";
 import { listVapiAssistants, getAssistantPhoneNumbers } from "@/lib/vapi";
-import {
-  listElevenLabsAgents,
-  getElevenLabsAgentPhones,
-} from "@/lib/elevenlabs";
 import SettingsNav from "@/components/SettingsNav";
 import SourceCard, { type SourceCfg } from "@/components/SourceCard";
 import { saveSources } from "./actions";
@@ -26,18 +22,13 @@ export default async function SourcesPage({
   if (!businessId) redirect("/dashboard");
   if (!isAdmin(active?.role)) redirect("/dashboard");
 
-  // Both voice providers, merged into one list tagged by platform.
-  const [vapiAgents, elAgents, vapiPhones, elPhones] = await Promise.all([
+  // Voice agents from Vapi.
+  const [vapiAgents, vapiPhones] = await Promise.all([
     listVapiAssistants(),
-    listElevenLabsAgents(),
     getAssistantPhoneNumbers(),
-    getElevenLabsAgentPhones(),
   ]);
-  const assistants = [
-    ...vapiAgents.map((a) => ({ ...a, platform: "vapi" as const })),
-    ...elAgents.map((a) => ({ ...a, platform: "11labs" as const })),
-  ];
-  const phoneByAssistant = { ...vapiPhones, ...elPhones };
+  const assistants = vapiAgents.map((a) => ({ ...a, platform: "vapi" as const }));
+  const phoneByAssistant = vapiPhones;
 
   const { data: existing } = await supabase
     .from("sources")
@@ -67,7 +58,7 @@ export default async function SourcesPage({
       </div>
 
       <p className="text-sm text-neutral-500">
-        Each source is one voice agent &mdash; on Vapi or ElevenLabs. Its
+        Each source is one Vapi voice agent. Its
         prompt, voice, and behavior are managed on that platform &mdash; here you
         set how its calls are
         routed: the brand it represents, the name it signs texts with, the number
