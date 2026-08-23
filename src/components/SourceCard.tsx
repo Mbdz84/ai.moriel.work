@@ -10,7 +10,10 @@ export type SourceCfg = {
   extra_sms_to?: string | null;
   extra_json_url?: string | null;
   extra_json_enabled?: boolean | null;
-  extra_json_key?: string | null;
+  // The raw API key never reaches the client; the server sends only whether
+  // one is set and its last 5 characters for display.
+  extra_json_key_set?: boolean | null;
+  extra_json_key_last5?: string | null;
   extra_json_format?: string | null;
   exclude_from_global?: boolean | null;
   notify_spam?: boolean | null;
@@ -22,6 +25,10 @@ export type SourceCfg = {
 
 const input = "w-full rounded border border-neutral-300 px-3 py-2 text-sm";
 const label = "text-sm font-medium text-neutral-700";
+
+// The real CRM ingest endpoint — autofilled when the "CRM job" payload
+// format is selected so admins don't have to type it.
+const CRM_ENDPOINT = "https://api.moriel.work/api/ingest/job";
 
 // One source (a Vapi assistant) with all its per-source routing config.
 // Field names are suffixed with the assistant id ("field::<id>") so the
@@ -61,11 +68,23 @@ export default function SourceCard({
 
   const [numbers, setNumbers] = useState<string[]>(initialNumbers);
   const [showNumbers, setShowNumbers] = useState(initialNumbers.length > 0);
+  const [collapsed, setCollapsed] = useState(false);
   const [callerOn, setCallerOn] = useState(Boolean(cfg?.caller_sms_enabled));
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [jsonOn, setJsonOn] = useState(Boolean(cfg?.extra_json_enabled));
-  const [jsonUrl, setJsonUrl] = useState(cfg?.extra_json_url || "");
+  const initFormat = cfg?.extra_json_format || "crm";
+  const [jsonFormat, setJsonFormat] = useState(initFormat);
+  // Autofill the CRM endpoint when the source is already enabled on the CRM
+  // format with no saved URL; otherwise keep whatever was saved (custom).
+  const [jsonUrl, setJsonUrl] = useState(
+    cfg?.extra_json_url ||
+      (Boolean(cfg?.extra_json_enabled) && initFormat === "crm"
+        ? CRM_ENDPOINT
+        : "")
+  );
   const jsonRunning = jsonOn && jsonUrl.trim().length > 0;
+  // Show the masked key by default once one is saved; only reveal an input
+  // when there is no key yet or the admin clicks "Change".
+  const [editKey, setEditKey] = useState(!cfg?.extra_json_key_set);
 
   const setNum = (i: number, v: string) =>
     setNumbers((arr) => arr.map((n, idx) => (idx === i ? v : n)));
@@ -75,39 +94,65 @@ export default function SourceCard({
 
   return (
     <div className="rounded-xl border border-neutral-200 bg-white shadow-sm p-5 space-y-4">
-      {/* Read-only agent identity — bigger, bold title + platform badge */}
-      <div className="min-w-0 space-y-0.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-lg font-bold text-neutral-900 truncate">
-            {assistant.name}
-          </span>
-          <span
-            className={`rounded-full text-xs font-medium px-2 py-0.5 ${platformClass}`}
-          >
-            {platformLabel}
-          </span>
-          {jsonRunning && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 text-green-700 text-xs font-medium px-2 py-0.5">
-              <span className="h-2 w-2 rounded-full bg-green-500" />
-              JSON push on
+      {/* Header: identity + collapse toggle. Name, platform and JSON
+          push on/off stay visible when the card is collapsed. */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-lg font-bold text-neutral-900 truncate">
+              {assistant.name}
             </span>
+            <span
+              className={`rounded-full text-xs font-medium px-2 py-0.5 ${platformClass}`}
+            >
+              {platformLabel}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full text-xs font-medium px-2 py-0.5 ${
+                jsonRunning
+                  ? "bg-green-100 text-green-700"
+                  : "bg-neutral-100 text-neutral-500"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  jsonRunning ? "bg-green-500" : "bg-neutral-400"
+                }`}
+              />
+              JSON push {jsonRunning ? "on" : "off"}
+            </span>
+          </div>
+          {!collapsed && (
+            <div className="text-xs text-neutral-400 truncate font-mono">
+              {id}
+            </div>
+          )}
+          <input type="hidden" name={`provider::${id}`} value={platform} />
+          {!collapsed && assignedNumber && (
+            <div className="text-sm font-medium text-indigo-700">
+              📞 {assignedNumber}
+              {providerLabel && (
+                <span className="ml-1 text-xs font-normal text-neutral-400">
+                  · {providerLabel}
+                </span>
+              )}
+            </div>
           )}
         </div>
-        <div className="text-xs text-neutral-400 truncate font-mono">{id}</div>
-        <input type="hidden" name={`provider::${id}`} value={platform} />
-        {assignedNumber && (
-          <div className="text-sm font-medium text-indigo-700">
-            📞 {assignedNumber}
-            {providerLabel && (
-              <span className="ml-1 text-xs font-normal text-neutral-400">
-                · {providerLabel}
-              </span>
-            )}
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          aria-label={collapsed ? "Expand source" : "Collapse source"}
+          aria-expanded={!collapsed}
+          className="shrink-0 flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-lg leading-none text-neutral-600 hover:bg-neutral-100"
+        >
+          {collapsed ? "+" : "−"}
+        </button>
       </div>
       <input type="hidden" name="assistant_id" value={id} />
 
+      {/* Collapsible body — inputs stay mounted (hidden) so a save persists */}
+      <div className={collapsed ? "hidden" : "space-y-4"}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
           <label className={label}>Source name (brand it represents)</label>
@@ -266,25 +311,21 @@ export default function SourceCard({
         Notify me about spam / no-intent calls for this source
       </label>
 
-      {/* Advanced — inputs stay mounted (hidden) so a collapsed save keeps them */}
+      {/* Advanced — always expanded */}
       <div className="border-t border-neutral-100 pt-3 space-y-3">
-        {!showAdvanced && (
-          <button
-            type="button"
-            onClick={() => setShowAdvanced(true)}
-            className="text-sm text-neutral-500 hover:text-neutral-800"
-          >
-            Advanced options
-          </button>
-        )}
-        <div className={showAdvanced ? "space-y-3" : "hidden"}>
+        <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-sm font-medium">
               <input
                 type="checkbox"
                 name={`extra_json_enabled::${id}`}
                 checked={jsonOn}
-                onChange={(e) => setJsonOn(e.target.checked)}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setJsonOn(on);
+                  if (on && jsonFormat === "crm" && jsonUrl.trim() === "")
+                    setJsonUrl(CRM_ENDPOINT);
+                }}
               />
               Send jobs to a JSON / CRM endpoint
             </label>
@@ -302,26 +343,20 @@ export default function SourceCard({
           </div>
 
           <div className={jsonOn ? "space-y-3" : "hidden"}>
-          <div className="space-y-1">
-            <label className={label}>Extra JSON / CRM endpoint</label>
-            <input
-              name={`extra_json_url::${id}`}
-              value={jsonUrl}
-              onChange={(e) => setJsonUrl(e.target.value)}
-              placeholder="https://api.moriel.work/api/ingest/job"
-              className={input}
-            />
-            <p className="text-xs text-neutral-400">
-              Also POST this source&apos;s captured job as JSON to this URL.
-            </p>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className={label}>Payload format</label>
               <select
                 name={`extra_json_format::${id}`}
-                defaultValue={cfg?.extra_json_format || "crm"}
+                value={jsonFormat}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setJsonFormat(v);
+                  // Autofill the CRM endpoint when switching to CRM if the
+                  // field is empty; leave a custom URL (or the raw option) alone.
+                  if (v === "crm" && jsonUrl.trim() === "")
+                    setJsonUrl(CRM_ENDPOINT);
+                }}
                 className={input}
               >
                 <option value="crm">
@@ -336,21 +371,66 @@ export default function SourceCard({
             </div>
 
             <div className="space-y-1">
-              <label className={label}>API key (Bearer)</label>
-              <input
-                name={`extra_json_key::${id}`}
-                defaultValue={cfg?.extra_json_key || ""}
-                placeholder="ls_live_..."
-                className={`${input} font-mono`}
-                autoComplete="off"
-                spellCheck={false}
-              />
+              <div className="flex items-center justify-between gap-2">
+                <label className={label}>API key (Bearer)</label>
+                {cfg?.extra_json_key_set &&
+                  (!editKey ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditKey(true)}
+                      className="text-xs text-indigo-600 hover:text-indigo-700"
+                    >
+                      Change API key
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setEditKey(false)}
+                      className="text-xs text-neutral-500 hover:text-neutral-800"
+                    >
+                      Keep current key
+                    </button>
+                  ))}
+              </div>
+              {!editKey ? (
+                <div
+                  className={`${input} font-mono text-neutral-500 bg-neutral-50 truncate`}
+                >
+                  ••••••••{cfg?.extra_json_key_last5 || ""}
+                </div>
+              ) : (
+                <input
+                  name={`extra_json_key::${id}`}
+                  defaultValue=""
+                  placeholder="ls_live_..."
+                  className={`${input} font-mono`}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              )}
               <p className="text-xs text-neutral-400">
                 Sent as <span className="font-mono">Authorization: Bearer</span>.
                 For the CRM, use the lead source&apos;s{" "}
                 <span className="font-mono">ls_live_…</span> key.
+                {cfg?.extra_json_key_set &&
+                  editKey &&
+                  " Leave blank to keep the current key."}
               </p>
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className={label}>Extra JSON / CRM endpoint</label>
+            <input
+              name={`extra_json_url::${id}`}
+              value={jsonUrl}
+              onChange={(e) => setJsonUrl(e.target.value)}
+              placeholder="https://example.com/api/ingest/job"
+              className={input}
+            />
+            <p className="text-xs text-neutral-400">
+              Also POST this source&apos;s captured job as JSON to this URL.
+            </p>
           </div>
           </div>
 
@@ -364,6 +444,7 @@ export default function SourceCard({
             destinations)
           </label>
         </div>
+      </div>
       </div>
     </div>
   );

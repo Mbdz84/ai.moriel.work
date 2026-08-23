@@ -30,6 +30,19 @@ export async function saveSources(formData: FormData) {
       .filter(Boolean)
       .join(", ");
 
+  // The API key field is left blank unless the admin is changing it, so keep
+  // the stored key when no new value is submitted (one-time insert).
+  const { data: existingKeys } = await supabase
+    .from("sources")
+    .select("assistant_id, extra_json_key")
+    .eq("business_id", businessId);
+  const keyByAssistant = new Map(
+    (existingKeys ?? []).map((r) => [
+      r.assistant_id as string,
+      (r.extra_json_key as string | null) || "",
+    ])
+  );
+
   const rows = ids.map((assistant_id) => ({
     business_id: businessId,
     assistant_id,
@@ -40,7 +53,9 @@ export async function saveSources(formData: FormData) {
     extra_sms_to: numbers(assistant_id),
     extra_json_url: get("extra_json_url", assistant_id),
     extra_json_enabled: bool("extra_json_enabled", assistant_id),
-    extra_json_key: get("extra_json_key", assistant_id),
+    extra_json_key:
+      get("extra_json_key", assistant_id) ||
+      (keyByAssistant.get(assistant_id) ?? ""),
     extra_json_format: get("extra_json_format", assistant_id) || "crm",
     exclude_from_global: bool("exclude_from_global", assistant_id),
     notify_spam: bool("notify_spam", assistant_id),

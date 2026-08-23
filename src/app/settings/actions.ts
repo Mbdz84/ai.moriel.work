@@ -55,15 +55,28 @@ export async function saveTwilio(formData: FormData) {
 
   const update: Record<string, unknown> = {
     business_id: businessId,
-    twilio_number: from,
     updated_at: new Date().toISOString(),
   };
+  if (from) update.twilio_number = from;
   if (sid) update.twilio_account_sid = sid;
   if (keySid) update.twilio_api_key_sid = keySid;
   if (keySecret) update.twilio_api_key_secret = keySecret;
 
   await supabase.from("credentials").upsert(update);
   redirect("/settings?saved=twilio");
+}
+
+// Update ONLY the default From number — no need to re-enter API credentials.
+// upsert touches just twilio_number, leaving the account/key/secret intact.
+export async function saveTwilioNumber(formData: FormData) {
+  const { supabase, businessId } = await requireAdminBusiness();
+  const from = String(formData.get("twilio_number") ?? "").trim();
+  await supabase.from("credentials").upsert({
+    business_id: businessId,
+    twilio_number: from,
+    updated_at: new Date().toISOString(),
+  });
+  redirect("/settings?saved=number");
 }
 
 // Manual only: clear the recording link on calls older than the selected age.

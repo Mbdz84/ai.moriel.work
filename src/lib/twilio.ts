@@ -84,3 +84,36 @@ export async function getTwilioBalance(
     return null;
   }
 }
+
+
+// List the account's owned phone numbers (SMS-capable) for the From-number
+// picker. Best-effort: returns [] when unauthenticated or on any error.
+export async function listTwilioNumbers(
+  creds?: TwilioCreds
+): Promise<{ phoneNumber: string; label: string }[]> {
+  const a = resolveAuth(creds ?? {});
+  if (!a) return [];
+  try {
+    const auth = Buffer.from(`${a.user}:${a.pass}`).toString("base64");
+    const res = await fetch(
+      `https://api.twilio.com/2010-04-01/Accounts/${a.accountSid}/IncomingPhoneNumbers.json?PageSize=100`,
+      { headers: { Authorization: `Basic ${auth}` }, cache: "no-store" }
+    );
+    if (!res.ok) return [];
+    const d = await res.json();
+    const list = (d?.incoming_phone_numbers ?? []) as {
+      phone_number?: string;
+      friendly_name?: string;
+      capabilities?: { sms?: boolean };
+    }[];
+    return list
+      .filter((n) => n.phone_number && n.capabilities?.sms !== false)
+      .map((n) => ({
+        phoneNumber: n.phone_number as string,
+        label: (n.friendly_name || "").trim(),
+      }))
+      .sort((x, y) => x.phoneNumber.localeCompare(y.phoneNumber));
+  } catch {
+    return [];
+  }
+}

@@ -9,12 +9,14 @@ import {
 } from "@/lib/sms-template";
 
 // Sample values used only to render the live preview.
-const sample = (businessName: string) => ({
-  business: businessName,
+const sample = (_businessName: string) => ({
+  source: "{source}",
+  agent: "Dispatcher",
+  business: "{business}",
   name: "Ben",
   phone: "+1 847 555 0142",
   caller_id: "+1 847 555 0142",
-  address: "9707 N Le Claire Ave\nSkokie, IL 60077",
+  address: "123 Main St\nSkokie, IL 60077",
   summary: "2015 Mercedes-Benz C-Class key made",
   service: "Car Key Replacement",
   property: "Car",

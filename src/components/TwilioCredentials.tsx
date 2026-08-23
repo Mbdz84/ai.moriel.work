@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { saveTwilio } from "@/app/settings/actions";
+import { saveTwilio, saveTwilioNumber } from "@/app/settings/actions";
+import NumberSelect, { type TwilioNumber } from "./NumberSelect";
 
 // Twilio credentials via an API Key (Key SID + Secret) — the secure option.
 // Secrets are never sent to the browser; only masked hints are shown.
@@ -13,6 +14,7 @@ export default function TwilioCredentials({
   hasLegacyToken,
   fromNumber,
   balance,
+  numbers,
 }: {
   connected: boolean;
   sidLast4: string | null;
@@ -21,6 +23,7 @@ export default function TwilioCredentials({
   hasLegacyToken: boolean;
   fromNumber: string;
   balance: string | null;
+  numbers: TwilioNumber[];
 }) {
   const [editing, setEditing] = useState(false);
 
@@ -77,10 +80,25 @@ export default function TwilioCredentials({
               readOnly
             />
           </div>
-          <div className="space-y-1">
-            <label className={label}>Twilio From Number</label>
-            <input disabled className={disabled} value={fromNumber || "not set"} readOnly />
-          </div>
+          <form action={saveTwilioNumber} className="space-y-2">
+            <label className={label}>Twilio From Number (default)</label>
+            <NumberSelect
+              name="twilio_number"
+              defaultValue={fromNumber}
+              numbers={numbers}
+              blankLabel="Not set"
+            />
+            <button
+              type="submit"
+              className="rounded bg-black text-white px-4 py-2 text-sm"
+            >
+              Save number
+            </button>
+            <p className="text-xs text-neutral-400">
+              Changes only the default from-number — your API credentials are
+              left untouched.
+            </p>
+          </form>
           <button
             type="button"
             onClick={() => setEditing(true)}
@@ -117,15 +135,6 @@ export default function TwilioCredentials({
               className={input}
               placeholder="API key secret"
               autoComplete="new-password"
-            />
-          </div>
-          <div className="space-y-1">
-            <label className={label}>Twilio From Number</label>
-            <input
-              name="twilio_number"
-              className={input}
-              defaultValue={fromNumber}
-              placeholder="+1..."
             />
           </div>
           <div className="flex gap-2">

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { getActiveBusiness, isAdmin } from "@/lib/tenant";
-import { getTwilioBalance, twilioConnected } from "@/lib/twilio";
+import { getTwilioBalance, twilioConnected, listTwilioNumbers } from "@/lib/twilio";
 import SettingsNav from "@/components/SettingsNav";
 import TwilioCredentials from "@/components/TwilioCredentials";
 import SmsRecipients from "@/components/SmsRecipients";
@@ -47,6 +47,7 @@ export default async function SettingsPage({
   const creds = { accountSid: sid, keySid, keySecret, authToken: token };
   const connected = twilioConnected(creds);
   const balance = connected ? await getTwilioBalance(creds) : null;
+  const twilioNumbers = connected ? await listTwilioNumbers(creds) : [];
 
   const smsNumbers = String(dispatch?.sms_to ?? "")
     .split(/[,\n;]+/)
@@ -89,6 +90,7 @@ export default async function SettingsPage({
         hasLegacyToken={Boolean(token)}
         fromNumber={(cred?.twilio_number as string | null) ?? ""}
         balance={balance}
+        numbers={twilioNumbers}
       />
 
       <form action={saveSettings} className="space-y-6">

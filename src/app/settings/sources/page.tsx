@@ -37,11 +37,28 @@ export default async function SourcesPage({
       "assistant_id, label, agent_name, from_number, extra_sms_to, extra_json_url, extra_json_enabled, extra_json_key, extra_json_format, exclude_from_global, notify_spam, caller_sms_enabled, caller_link, caller_link_label, caller_sms_template"
     )
     .eq("business_id", businessId);
-  const cfgFor = new Map(
-    ((existing ?? []) as (SourceCfg & { assistant_id: string })[]).map((r) => [
-      r.assistant_id,
-      r,
-    ])
+  // Never send the raw API key to the browser — only whether one is set and
+  // its last 5 characters, for a masked display in the source card.
+  const cfgFor = new Map<string, SourceCfg>(
+    (
+      (existing ?? []) as Array<
+        Omit<SourceCfg, "extra_json_key_set" | "extra_json_key_last5"> & {
+          assistant_id: string;
+          extra_json_key?: string | null;
+        }
+      >
+    ).map((r) => {
+      const { extra_json_key, assistant_id, ...rest } = r;
+      const key = extra_json_key || "";
+      return [
+        assistant_id,
+        {
+          ...rest,
+          extra_json_key_set: key.length > 0,
+          extra_json_key_last5: key ? key.slice(-5) : "",
+        },
+      ];
+    })
   );
 
   const { data: cred } = await supabase
