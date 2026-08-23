@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import NumberSelect, { type TwilioNumber } from "./NumberSelect";
 
 export type SourceCfg = {
   label?: string | null;
@@ -8,6 +9,9 @@ export type SourceCfg = {
   from_number?: string | null;
   extra_sms_to?: string | null;
   extra_json_url?: string | null;
+  extra_json_enabled?: boolean | null;
+  extra_json_key?: string | null;
+  extra_json_format?: string | null;
   exclude_from_global?: boolean | null;
   notify_spam?: boolean | null;
   caller_sms_enabled?: boolean | null;
@@ -29,6 +33,7 @@ export default function SourceCard({
   assignedNumber = "",
   assignedProvider = "",
   platform = "vapi",
+  twilioNumbers = [],
 }: {
   assistant: { id: string; name: string };
   cfg?: SourceCfg;
@@ -36,6 +41,7 @@ export default function SourceCard({
   assignedNumber?: string;
   assignedProvider?: string;
   platform?: "vapi";
+  twilioNumbers?: TwilioNumber[];
 }) {
   const platformLabel = "Vapi";
   const platformClass = "bg-sky-100 text-sky-700";
@@ -57,6 +63,9 @@ export default function SourceCard({
   const [showNumbers, setShowNumbers] = useState(initialNumbers.length > 0);
   const [callerOn, setCallerOn] = useState(Boolean(cfg?.caller_sms_enabled));
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [jsonOn, setJsonOn] = useState(Boolean(cfg?.extra_json_enabled));
+  const [jsonUrl, setJsonUrl] = useState(cfg?.extra_json_url || "");
+  const jsonRunning = jsonOn && jsonUrl.trim().length > 0;
 
   const setNum = (i: number, v: string) =>
     setNumbers((arr) => arr.map((n, idx) => (idx === i ? v : n)));
@@ -77,6 +86,12 @@ export default function SourceCard({
           >
             {platformLabel}
           </span>
+          {jsonRunning && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 text-green-700 text-xs font-medium px-2 py-0.5">
+              <span className="h-2 w-2 rounded-full bg-green-500" />
+              JSON push on
+            </span>
+          )}
         </div>
         <div className="text-xs text-neutral-400 truncate font-mono">{id}</div>
         <input type="hidden" name={`provider::${id}`} value={platform} />
@@ -123,11 +138,13 @@ export default function SourceCard({
 
         <div className="space-y-1">
           <label className={label}>Outbound number</label>
-          <input
+          <NumberSelect
             name={`from_number::${id}`}
             defaultValue={cfg?.from_number || ""}
-            placeholder={assignedNumber || accountNumber || "+1..."}
-            className={input}
+            numbers={twilioNumbers}
+            blankLabel={`Use account default${
+              accountNumber ? ` (${accountNumber})` : ""
+            }`}
           />
           <p className="text-xs text-neutral-400">
             Texts for this source are sent from here.{" "}
@@ -261,15 +278,82 @@ export default function SourceCard({
           </button>
         )}
         <div className={showAdvanced ? "space-y-3" : "hidden"}>
+          <div className="flex items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                name={`extra_json_enabled::${id}`}
+                checked={jsonOn}
+                onChange={(e) => setJsonOn(e.target.checked)}
+              />
+              Send jobs to a JSON / CRM endpoint
+            </label>
+            {jsonRunning ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 text-green-700 text-xs font-medium px-2.5 py-1">
+                <span className="h-2 w-2 rounded-full bg-green-500" />
+                On · running
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-100 text-neutral-500 text-xs font-medium px-2.5 py-1">
+                <span className="h-2 w-2 rounded-full bg-neutral-400" />
+                {jsonOn ? "On · add a URL" : "Off"}
+              </span>
+            )}
+          </div>
+
+          <div className={jsonOn ? "space-y-3" : "hidden"}>
           <div className="space-y-1">
             <label className={label}>Extra JSON / CRM endpoint</label>
             <input
               name={`extra_json_url::${id}`}
-              defaultValue={cfg?.extra_json_url || ""}
-              placeholder="https://your-crm.example.com/webhook"
+              value={jsonUrl}
+              onChange={(e) => setJsonUrl(e.target.value)}
+              placeholder="https://api.moriel.work/api/ingest/job"
               className={input}
             />
+            <p className="text-xs text-neutral-400">
+              Also POST this source&apos;s captured job as JSON to this URL.
+            </p>
           </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className={label}>Payload format</label>
+              <select
+                name={`extra_json_format::${id}`}
+                defaultValue={cfg?.extra_json_format || "crm"}
+                className={input}
+              >
+                <option value="crm">
+                  CRM job (api.moriel.work ingest)
+                </option>
+                <option value="raw">Raw job data</option>
+              </select>
+              <p className="text-xs text-neutral-400">
+                CRM sends customerName / customerPhone / customerAddress /
+                jobType / description. Raw sends the internal job fields.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className={label}>API key (Bearer)</label>
+              <input
+                name={`extra_json_key::${id}`}
+                defaultValue={cfg?.extra_json_key || ""}
+                placeholder="ls_live_..."
+                className={`${input} font-mono`}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <p className="text-xs text-neutral-400">
+                Sent as <span className="font-mono">Authorization: Bearer</span>.
+                For the CRM, use the lead source&apos;s{" "}
+                <span className="font-mono">ls_live_…</span> key.
+              </p>
+            </div>
+          </div>
+          </div>
+
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"

@@ -57,6 +57,15 @@ export type SourceContext = {
   extraSmsTo?: string | null;
   // Extra CRM / JSON webhook, in addition to the global one.
   extraJsonUrl?: string | null;
+  // On/off switch for the extra webhook. When false the URL/key stay saved
+  // but nothing is sent.
+  extraJsonEnabled?: boolean | null;
+  // Lead-source API key for the extra webhook, sent as `Authorization:
+  // Bearer <key>` (e.g. the CRM's ls_live_... key).
+  extraJsonKey?: string | null;
+  // Payload shape for the extra webhook: "crm" maps to the CRM ingest
+  // job body; "raw" (default) keeps the legacy {businessId, jobId, ...data}.
+  extraJsonFormat?: string | null;
   // When true, skip the global Team dispatch destinations and use only
   // this source's own extras.
   excludeFromGlobal?: boolean | null;
@@ -83,6 +92,8 @@ type DispatchOptions = {
     endedReason?: string | null;
     fromNumber?: string | null;
     source?: string | null;
+    // Provider call id, forwarded to the CRM as `externalId` for de-dup.
+    externalId?: string | null;
   };
 };
 
@@ -158,6 +169,35 @@ function buildEmailSummary(
     opts?.call?.transcript ? `\nTranscript:\n${opts.call.transcript}` : "",
   ].filter(Boolean);
   return { subject: `New job — ${summary}`, text: lines.join("\n") };
+}
+
+// Build the body the CRM ingest endpoint expects
+// (POST api.moriel.work/api/ingest/job). Only known-good fields are sent;
+// empty ones are omitted so the CRM's "at least name or phone" rule and its
+// optional-field handling behave predictably.
+function buildCrmJobBody(
+  data: JobData,
+  callerNumber?: string | null,
+  opts?: DispatchOptions
+): Record<string, unknown> {
+  const phone = resolveCallbackPhone(data.phone, callerNumber);
+  const callerId = (callerNumber || "").trim();
+  const address = (opts?.smsAddress || data.address || "").trim();
+  const description =
+    (data.notes && data.notes.trim()) || buildJobSummary(data) || "";
+  const jobType = titleize(data.service_type);
+  const externalId = (opts?.call?.externalId || "").trim();
+
+  const body: Record<string, unknown> = { origin: "ai_generated" };
+  if (data.name) body.customerName = data.name;
+  if (phone) body.customerPhone = phone;
+  // Secondary number = the caller ID, when it isn't the same as the callback.
+  if (callerId && callerId !== phone) body.customerPhone2 = callerId;
+  if (address) body.customerAddress = address;
+  if (description) body.description = description;
+  if (jobType) body.jobType = jobType;
+  if (externalId) body.externalId = externalId;
+  return body;
 }
 
 // Sends the SMS + optional JSON push + optional caller SMS + optional email
@@ -281,17 +321,41 @@ export async function dispatchJob(
   }
 
   // ---- JSON push: global endpoint (unless opted out) + source extra ----
-  const jsonTargets: { url: string; headers?: Record<string, string> }[] = [];
+  // "raw"  -> legacy shape {businessId, jobId, source, ...data}
+  // "crm"  -> CRM ingest job shape (customerName, customerPhone, ...)
+  type JsonTarget = {
+    url: string;
+    headers?: Record<string, string>;
+    format: "raw" | "crm";
+  };
+  const jsonTargets: JsonTarget[] = [];
+  // The global Team webhook always uses the legacy raw shape.
   if (!excludeGlobal && target?.json_enabled && target?.json_url) {
     jsonTargets.push({
       url: target.json_url,
       headers: target.json_headers ?? undefined,
+      format: "raw",
     });
   }
   const extraJson = (opts?.source?.extraJsonUrl || "").trim();
-  if (extraJson) jsonTargets.push({ url: extraJson });
+  if (extraJson && opts?.source?.extraJsonEnabled) {
+    const key = (opts?.source?.extraJsonKey || "").trim();
+    const format = opts?.source?.extraJsonFormat === "crm" ? "crm" : "raw";
+    jsonTargets.push({
+      url: extraJson,
+      headers: key ? { Authorization: `Bearer ${key}` } : undefined,
+      format,
+    });
+  }
 
   if (jsonTargets.length > 0) {
+    const rawBody = {
+      businessId,
+      jobId,
+      source: opts?.source?.label ?? null,
+      ...data,
+    };
+    const crmBody = buildCrmJobBody(data, callerNumber, opts);
     let anyJson = false;
     for (const t of jsonTargets) {
       try {
@@ -301,12 +365,7 @@ export async function dispatchJob(
             "Content-Type": "application/json",
             ...(t.headers ?? {}),
           },
-          body: JSON.stringify({
-            businessId,
-            jobId,
-            source: opts?.source?.label ?? null,
-            ...data,
-          }),
+          body: JSON.stringify(t.format === "crm" ? crmBody : rawBody),
         });
         anyJson = true;
       } catch (e) {

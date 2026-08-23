@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { getActiveBusiness, isAdmin } from "@/lib/tenant";
 import { listVapiAssistants, getAssistantPhoneNumbers } from "@/lib/vapi";
+import { listTwilioNumbers } from "@/lib/twilio";
 import SettingsNav from "@/components/SettingsNav";
 import SourceCard, { type SourceCfg } from "@/components/SourceCard";
 import { saveSources } from "./actions";
@@ -33,7 +34,7 @@ export default async function SourcesPage({
   const { data: existing } = await supabase
     .from("sources")
     .select(
-      "assistant_id, label, agent_name, from_number, extra_sms_to, extra_json_url, exclude_from_global, notify_spam, caller_sms_enabled, caller_link, caller_link_label, caller_sms_template"
+      "assistant_id, label, agent_name, from_number, extra_sms_to, extra_json_url, extra_json_enabled, extra_json_key, extra_json_format, exclude_from_global, notify_spam, caller_sms_enabled, caller_link, caller_link_label, caller_sms_template"
     )
     .eq("business_id", businessId);
   const cfgFor = new Map(
@@ -45,10 +46,18 @@ export default async function SourcesPage({
 
   const { data: cred } = await supabase
     .from("credentials")
-    .select("twilio_number")
+    .select(
+      "twilio_number, twilio_account_sid, twilio_api_key_sid, twilio_api_key_secret, twilio_auth_token"
+    )
     .eq("business_id", businessId)
     .maybeSingle();
   const accountNumber = (cred?.twilio_number as string | null) || "";
+  const twilioNumbers = await listTwilioNumbers({
+    accountSid: (cred?.twilio_account_sid as string | null) ?? undefined,
+    keySid: (cred?.twilio_api_key_sid as string | null) ?? undefined,
+    keySecret: (cred?.twilio_api_key_secret as string | null) ?? undefined,
+    authToken: (cred?.twilio_auth_token as string | null) ?? undefined,
+  });
 
   return (
     <main className="mx-auto w-full max-w-[1100px] p-8 space-y-6">
@@ -87,6 +96,7 @@ export default async function SourcesPage({
                 accountNumber={accountNumber}
                 assignedNumber={phoneByAssistant[a.id]?.number || ""}
                 assignedProvider={phoneByAssistant[a.id]?.provider || ""}
+                twilioNumbers={twilioNumbers}
               />
             ))}
           </div>

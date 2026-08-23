@@ -124,6 +124,9 @@ export async function POST(req: NextRequest) {
     agent_name: string | null;
     extra_sms_to: string | null;
     extra_json_url: string | null;
+    extra_json_enabled: boolean | null;
+    extra_json_key: string | null;
+    extra_json_format: string | null;
     exclude_from_global: boolean | null;
     notify_spam: boolean | null;
     caller_sms_enabled: boolean | null;
@@ -137,7 +140,7 @@ export async function POST(req: NextRequest) {
     const { data: src } = await supabase
       .from("sources")
       .select(
-        "label, from_number, agent_name, extra_sms_to, extra_json_url, exclude_from_global, notify_spam, caller_sms_enabled, caller_link, caller_link_label, caller_sms_template"
+        "label, from_number, agent_name, extra_sms_to, extra_json_url, extra_json_enabled, extra_json_key, extra_json_format, exclude_from_global, notify_spam, caller_sms_enabled, caller_link, caller_link_label, caller_sms_template"
       )
       .eq("business_id", businessId)
       .eq("provider", "vapi")
@@ -156,6 +159,9 @@ export async function POST(req: NextRequest) {
     agentName: sourceCfg?.agent_name ?? null,
     extraSmsTo: sourceCfg?.extra_sms_to ?? null,
     extraJsonUrl: sourceCfg?.extra_json_url ?? null,
+    extraJsonEnabled: Boolean(sourceCfg?.extra_json_enabled),
+    extraJsonKey: sourceCfg?.extra_json_key ?? null,
+    extraJsonFormat: sourceCfg?.extra_json_format ?? null,
     excludeFromGlobal: Boolean(sourceCfg?.exclude_from_global),
     notifySpam: Boolean(sourceCfg?.notify_spam),
     callerSmsEnabled: Boolean(sourceCfg?.caller_sms_enabled),
@@ -274,6 +280,7 @@ export async function POST(req: NextRequest) {
         endedReason,
         fromNumber: callerNumber,
         source,
+        externalId: call?.id ?? null,
       },
     });
   }
