@@ -2,7 +2,50 @@
 
 import { redirect } from "next/navigation";
 import { createSupabaseServer } from "@/lib/supabase-server";
-import { getActiveBusiness, isAdmin } from "@/lib/tenant";
+import { getActiveBusiness, isAdmin, isSuperAdmin } from "@/lib/tenant";
+import { assignVapiAssistant, getVapiAssistantBusinessId } from "@/lib/vapi";
+
+// Assign a Vapi assistant to a company (tenant) by stamping its
+// metadata.businessId in Vapi — the source of truth for which company owns it.
+// Super-admin only: tenants must not be able to claim or steal each other's
+// assistants. We also refuse to reassign an assistant that already belongs to a
+// company unless the caller is a super admin (which is the only role allowed
+// here anyway) — the getVapiAssistantBusinessId check keeps the action honest
+// even if the UI is bypassed.
+export async function assignAssistant(formData: FormData) {
+  const supabase = await createSupabaseServer();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const superAdmin = await isSuperAdmin(supabase);
+  if (!superAdmin) redirect("/dashboard");
+
+  const assistantId = String(formData.get("assistant_id") ?? "").trim();
+  const targetBusinessId = String(
+    formData.get("target_business_id") ?? ""
+  ).trim();
+  if (!assistantId || !targetBusinessId) {
+    redirect("/settings/sources");
+  }
+
+  // Verify the chosen company exists (defense-in-depth against a forged id).
+  const { data: biz } = await supabase
+    .from("businesses")
+    .select("id")
+    .eq("id", targetBusinessId)
+    .maybeSingle();
+  if (!biz) redirect("/settings/sources");
+
+  // Idempotent: skip the Vapi round-trip if already owned by the target.
+  const current = await getVapiAssistantBusinessId(assistantId);
+  if (current !== targetBusinessId) {
+    await assignVapiAssistant(assistantId, targetBusinessId);
+  }
+
+  redirect("/settings/sources?saved=1");
+}
 
 // Save per-source config. Each source (a Vapi assistant) carries its own
 // brand label, agent name, outbound number, extra recipients, caller-SMS

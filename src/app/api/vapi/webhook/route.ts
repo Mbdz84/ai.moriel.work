@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { dispatchJob, notifySpamCall, resolveCallbackPhone } from "@/lib/dispatch";
-import { fetchCallExtract, getVapiAssistantName } from "@/lib/vapi";
+import {
+  fetchCallExtract,
+  getVapiAssistantName,
+  getVapiAssistantBusinessId,
+} from "@/lib/vapi";
 import { validateAddress } from "@/lib/address";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -45,16 +49,43 @@ export async function POST(req: NextRequest) {
 
   const supabase = createSupabaseAdmin();
 
-  // --- Identify tenant. Map the dialed number -> business. ---
+  // --- Identify tenant. Which assistant handled the call -> which business. ---
   const call = message?.call ?? {};
   const toNumber = call?.phoneNumber?.number ?? call?.customer?.number ?? null;
   // The number the caller dialed from — used as the callback fallback when the
   // caller says "use the same number".
   const callerNumber = call?.customer?.number ?? null;
 
-  // TODO: resolve business_id from the dialed number.
-  // For the first single-business test, hardcode via env; multi-tenant lookup later.
-  const businessId = process.env.DEFAULT_BUSINESS_ID ?? null;
+  // Multi-tenant routing: each Vapi assistant is owned by exactly one company,
+  // stored in its metadata.businessId (set on the Sources page / assign flow).
+  // Resolve the tenant from the assistant that handled THIS call. Prefer the
+  // assistant object inline in the payload (no extra API call), then fetch it
+  // from Vapi, and only then fall back to DEFAULT_BUSINESS_ID so a
+  // misconfigured assistant still lands somewhere instead of dropping the call.
+  const assistantId: string | null =
+    call?.assistantId ??
+    message?.assistantId ??
+    call?.assistant?.id ??
+    message?.assistant?.id ??
+    null;
+  const inlineBusinessId: string | null =
+    (message?.assistant?.metadata?.businessId as string | undefined) ??
+    (call?.assistant?.metadata?.businessId as string | undefined) ??
+    null;
+
+  let businessId: string | null = inlineBusinessId;
+  if (!businessId && assistantId) {
+    businessId = await getVapiAssistantBusinessId(assistantId);
+  }
+  if (!businessId) {
+    businessId = process.env.DEFAULT_BUSINESS_ID ?? null;
+    if (businessId) {
+      console.warn(
+        "No metadata.businessId on assistant; falling back to DEFAULT_BUSINESS_ID",
+        { assistantId, callId: call?.id }
+      );
+    }
+  }
   if (!businessId) {
     console.error("No business_id resolved for call", call?.id);
     return NextResponse.json({ ok: true, warn: "no business" });
@@ -115,9 +146,8 @@ export async function POST(req: NextRequest) {
 
   // --- Source: which assistant/brand handled this call. Pulls the per-source
   // routing config (label, outbound number, agent name, extra destinations),
-  // falling back to the assistant's own name for the label. ---
-  const assistantId: string | null =
-    call?.assistantId ?? message?.assistantId ?? null;
+  // falling back to the assistant's own name for the label. `assistantId` was
+  // resolved above (used for tenant routing). ---
   type SourceCfg = {
     label: string | null;
     from_number: string | null;

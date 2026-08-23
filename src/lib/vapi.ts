@@ -168,10 +168,20 @@ export async function getVapiAssistantName(
   }
 }
 
-// List the org's assistants (id + name) for the Sources settings page.
-export async function listVapiAssistants(): Promise<
-  { id: string; name: string }[]
-> {
+// One row per Vapi assistant for the Sources settings page. `businessId` is
+// the tenant that owns it, read from the assistant's metadata.businessId in
+// Vapi (the source of truth for multi-tenant separation). null = unassigned.
+export type VapiAssistantRow = {
+  id: string;
+  name: string;
+  businessId: string | null;
+};
+
+// List the org's assistants (id + name + owning business) for the Sources page.
+// NOTE: the Vapi API key is org-wide, so this returns EVERY assistant in the
+// org. Callers must filter by businessId — never render the raw list, or one
+// tenant will see another tenant's assistants.
+export async function listVapiAssistants(): Promise<VapiAssistantRow[]> {
   const key = process.env.VAPI_API_KEY;
   if (!key) return [];
   try {
@@ -182,11 +192,74 @@ export async function listVapiAssistants(): Promise<
     if (!r.ok) return [];
     const list = await r.json();
     return (Array.isArray(list) ? list : []).map(
-      (a: { id: string; name?: string }) => ({ id: a.id, name: a.name ?? a.id })
+      (a: {
+        id: string;
+        name?: string;
+        metadata?: { businessId?: string | null } | null;
+      }) => ({
+        id: a.id,
+        name: a.name ?? a.id,
+        businessId: a.metadata?.businessId ?? null,
+      })
     );
   } catch {
     return [];
   }
+}
+
+// Resolve which business (tenant) owns an assistant, from its Vapi
+// metadata.businessId. Used by the call webhook to route each call to the
+// right tenant. Returns null if unset or unreachable.
+export async function getVapiAssistantBusinessId(
+  assistantId: string
+): Promise<string | null> {
+  const key = process.env.VAPI_API_KEY;
+  if (!key || !assistantId) return null;
+  try {
+    const r = await fetch(`https://api.vapi.ai/assistant/${assistantId}`, {
+      headers: { Authorization: `Bearer ${key}` },
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const a = await r.json();
+    return (a?.metadata?.businessId as string | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Assign an assistant to a business (tenant) by stamping its Vapi
+// metadata.businessId. GET first so we preserve any other metadata keys.
+export async function assignVapiAssistant(
+  assistantId: string,
+  businessId: string
+) {
+  const key = process.env.VAPI_API_KEY;
+  if (!key) throw new Error("VAPI_API_KEY not set");
+  const headers = {
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+  };
+  const getRes = await fetch(`https://api.vapi.ai/assistant/${assistantId}`, {
+    headers,
+    cache: "no-store",
+  });
+  if (!getRes.ok) {
+    throw new Error(`Vapi GET failed (${getRes.status}): ${await getRes.text()}`);
+  }
+  const current = await getRes.json();
+  const metadata = { ...(current.metadata ?? {}), businessId };
+  const patchRes = await fetch(`https://api.vapi.ai/assistant/${assistantId}`, {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ metadata }),
+  });
+  if (!patchRes.ok) {
+    throw new Error(
+      `Vapi PATCH failed (${patchRes.status}): ${await patchRes.text()}`
+    );
+  }
+  return patchRes.json();
 }
 
 export type AssistantPhone = {
