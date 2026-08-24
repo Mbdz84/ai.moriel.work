@@ -687,6 +687,9 @@ export default function CallsView({
   const [filter, setFilter] = useState<Filter>("all");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  // Mobile only: collapse the stats + search + filters + actions behind a toggle
+  // so the call list sits near the top. Always shown on desktop.
+  const [showPanel, setShowPanel] = useState(false);
 
   function toggle(id: string) {
     setOpenIds((s) => {
@@ -824,6 +827,17 @@ export default function CallsView({
 
   return (
     <div className="space-y-5">
+      {/* Mobile: toggle to show/hide stats + filters + actions */}
+      <button
+        onClick={() => setShowPanel((v) => !v)}
+        className={`md:hidden flex w-full items-center justify-between ${ghostBtn}`}
+      >
+        <span>{showPanel ? "Hide stats & filters" : "Stats & filters"}</span>
+        <Chevron open={showPanel} />
+      </button>
+
+      {/* Collapsible on mobile (via showPanel); always shown on desktop */}
+      <div className={`${showPanel ? "" : "hidden"} md:block space-y-5`}>
       {/* KPIs — 2-per-row list on mobile, tiles on desktop */}
       <div className="md:hidden grid grid-cols-2 gap-2">
         {kpiItems.map((k) => (
@@ -912,6 +926,7 @@ export default function CallsView({
             {allOpen ? "Collapse all" : "Expand all"}
           </button>
         )}
+      </div>
       </div>
 
       {/* List */}
