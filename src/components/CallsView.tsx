@@ -253,6 +253,23 @@ function CallCard({
       : null;
   const addr = j?.address ? splitAddress(j.address) : null;
 
+  // Up to two distinct real phone numbers for the caller (callback + caller ID),
+  // deduped by last-10-digits. Used by the mobile card's phone1/phone2 lines.
+  const phoneNumbers: string[] = (() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const n of [callbackOf(call), call.from_number, j?.phone]) {
+      if (!isRealPhone(n)) continue;
+      const key = (n || "").replace(/\D/g, "").slice(-10);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(n as string);
+    }
+    return out;
+  })();
+  const phone1 = phoneNumbers[0] ?? null;
+  const phone2 = phoneNumbers[1] ?? null;
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(sms);
@@ -350,59 +367,86 @@ function CallCard({
         </div>
       </div>
 
-      {/* ============ MOBILE: card (expand via the Details button only) ============ */}
-      <div className="md:hidden p-4 space-y-3">
+      {/* ============ MOBILE: card ============ */}
+      <div className="md:hidden p-4 space-y-2.5">
+        {/* Header: left = timestamp + caller ID ; right = status */}
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <Avatar name={name} spam={!!call.spam} />
-            <div className="min-w-0">
-              <div className="font-medium truncate">{name}</div>
-              <div
-                className="text-sm text-neutral-500 truncate"
-                title={fmtDateTimeTz(call.created_at)}
-              >
-                {call.from_number || "—"} · {fmtTime(call.created_at)}
-              </div>
+          <div className="min-w-0">
+            <div
+              className="text-xs text-neutral-500"
+              title={fmtDateTimeTz(call.created_at)}
+              suppressHydrationWarning
+            >
+              {fmtTime(call.created_at)}
+            </div>
+            <div className="font-semibold text-neutral-900 truncate">
+              {call.from_number || "—"}
             </div>
           </div>
-          <StatusBadge call={call} />
+          {/* Right: status on top, source under it */}
+          <div className="flex flex-none flex-col items-end gap-1">
+            <StatusBadge call={call} />
+            {call.source && (
+              <span className="inline-block rounded bg-indigo-50 text-indigo-700 text-[11px] px-1.5 py-0.5 max-w-[45vw] truncate">
+                {call.source}
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-          <div className="col-span-2">
-            <Field label="Date / time" value={fmtDateTimeTz(call.created_at)} />
-          </div>
-          {call.source && (
-            <div className="col-span-2">
-              <Field label="Source" value={call.source} />
+        <div className="border-t border-neutral-200" />
+
+        {/* Body: compact labelled fields — labels always show, "—" when empty */}
+        <div className="space-y-1.5 text-sm">
+          {/* Name + Service on the left; Phone / Phone 2 stacked on the right */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <Field label="Name" value={j?.customer_name} />
+              <Field label="Service" value={service} />
             </div>
-          )}
-          <Field label="Service" value={service} />
-          <Field label="Property" value={property} />
-          <div className="col-span-2">
-            <Field label="Address" value={j?.address} check={addrVerified} />
-          </div>
-          <Field label="Duration" value={fmtDuration(call.duration_sec)} />
-          <Field
-            label="Cost"
-            value={call.cost != null ? `$${call.cost.toFixed(2)}` : null}
-          />
-          {j?.notes && (
-            <div className="col-span-2">
-              <Field label="Notes" value={j.notes} />
+            <div className="flex-none text-right space-y-1.5">
+              <Field label="Phone" value={phone1} />
+              <Field label="Phone 2" value={phone2} />
             </div>
-          )}
+          </div>
+
+          <Field label="Address" value={j?.address} check={addrVerified} />
+
+          {/* Duration (left) · Cost (right) on one row */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Field label="Duration" value={fmtDuration(call.duration_sec)} />
+            </div>
+            <div className="text-right">
+              <Field
+                label="Cost"
+                value={call.cost != null ? `$${call.cost.toFixed(2)}` : null}
+              />
+            </div>
+          </div>
+
+          <Field label="Notes" value={j?.notes} />
         </div>
 
-        <div className="flex items-center justify-between">
+        {/* Footer: delivery pills + copy + show/hide */}
+        <div className="flex items-center justify-between gap-2 pt-1">
           <DeliveryPills job={j} />
-          <button
-            onClick={onToggle}
-            className="flex items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900"
-          >
-            {open ? "Hide" : "Details"}
-            <Chevron open={open} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={copy}
+              title={sms}
+              className="rounded-md bg-black text-white text-xs px-2 py-1 whitespace-nowrap"
+            >
+              {copied ? "Copied!" : "Copy as SMS"}
+            </button>
+            <button
+              onClick={onToggle}
+              className="flex items-center gap-0.5 text-xs text-neutral-600 hover:text-neutral-900"
+            >
+              {open ? "Hide" : "Details"}
+              <Chevron open={open} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -459,7 +503,7 @@ function CallCard({
               <button
                 onClick={copy}
                 title={sms}
-                className="rounded-lg bg-black text-white text-sm px-3 py-1.5 whitespace-nowrap"
+                className="hidden md:inline-block rounded-lg bg-black text-white text-sm px-3 py-1.5 whitespace-nowrap"
               >
                 {copied ? "Copied!" : "Copy as SMS"}
               </button>
@@ -633,6 +677,7 @@ export default function CallsView({
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
   function toggle(id: string) {
@@ -665,9 +710,33 @@ export default function CallsView({
     };
   }, [calls]);
 
+  // Distinct sources in the data, with per-source counts, for the Source
+  // dropdown. "All sources" is added in the UI.
+  const sources = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of calls) {
+      const s = c.source || "";
+      if (!s) continue;
+      map.set(s, (map.get(s) ?? 0) + 1);
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+  }, [calls]);
+
+  // Calls narrowed to the chosen source (before status/search). Status counts
+  // and the list both build on this, so the numbers always match what's shown.
+  const sourceScoped = useMemo(
+    () =>
+      sourceFilter === "all"
+        ? calls
+        : calls.filter((c) => (c.source || "") === sourceFilter),
+    [calls, sourceFilter]
+  );
+
   const counts = useMemo(() => {
-    const c = { all: calls.length, qualified: 0, out_of_scope: 0, spam: 0, not_texted: 0 };
-    for (const call of calls) {
+    const c = { all: sourceScoped.length, qualified: 0, out_of_scope: 0, spam: 0, not_texted: 0 };
+    for (const call of sourceScoped) {
       const j = call.jobs?.[0];
       if (call.spam) c.spam++;
       else if (j?.qualified === false) c.out_of_scope++;
@@ -675,11 +744,11 @@ export default function CallsView({
       if (j && !j.dispatched_sms && !call.spam) c.not_texted++;
     }
     return c;
-  }, [calls]);
+  }, [sourceScoped]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return calls.filter((call) => {
+    return sourceScoped.filter((call) => {
       const j = call.jobs?.[0];
       if (filter === "qualified" && !(!call.spam && j && j.qualified !== false))
         return false;
@@ -703,7 +772,7 @@ export default function CallsView({
         .toLowerCase();
       return hay.includes(needle);
     });
-  }, [calls, q, filter]);
+  }, [sourceScoped, q, filter]);
 
   const allOpen =
     filtered.length > 0 && filtered.every((c) => openIds.has(c.id));
@@ -772,23 +841,39 @@ export default function CallsView({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {chips.map((c) => (
-          <button
-            key={c.key}
-            onClick={() => setFilter(c.key)}
-            className={`rounded-full px-3 py-1 text-sm border transition-colors ${
-              filter === c.key
-                ? "bg-indigo-600 text-white border-indigo-600"
-                : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
-            }`}
+        {/* Status filter — dropdown */}
+        <label className="flex items-center gap-2 text-sm text-neutral-500">
+          <span className="hidden sm:inline">Status</span>
+          <select
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as Filter)}
+            className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700"
           >
-            {c.label}
-            <span className={filter === c.key ? "opacity-80" : "text-neutral-400"}>
-              {" "}
-              {c.count}
-            </span>
-          </button>
-        ))}
+            {chips.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label} ({c.count})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {/* Source filter — dropdown */}
+        <label className="flex items-center gap-2 text-sm text-neutral-500">
+          <span className="hidden sm:inline">Source</span>
+          <select
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 max-w-56"
+          >
+            <option value="all">All sources ({calls.length})</option>
+            {sources.map((s) => (
+              <option key={s.name} value={s.name}>
+                {s.name} ({s.count})
+              </option>
+            ))}
+          </select>
+        </label>
+
         {filtered.length > 0 && (
           <button
             onClick={allOpen ? collapseAll : expandAll}
