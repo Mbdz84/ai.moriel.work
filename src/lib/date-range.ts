@@ -22,6 +22,13 @@ const endOfDay = (d: Date) => {
   x.setHours(23, 59, 59, 999);
   return x;
 };
+// Parse a "YYYY-MM-DD" value (from a <input type="date">) as a LOCAL calendar
+// date. Using new Date("YYYY-MM-DD") would parse it as UTC midnight, which then
+// shifts back a day when shown in a negative-offset timezone (the off-by-one).
+const parseLocalDate = (s: string) => {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+};
 // Monday of the week containing d.
 const mondayOf = (d: Date) => {
   const x = startOfDay(d);
@@ -68,8 +75,8 @@ export function computeRange(
     }
     case "custom":
       return {
-        start: from ? startOfDay(new Date(from)) : startOfDay(now),
-        end: to ? endOfDay(new Date(to)) : endOfDay(now),
+        start: from ? startOfDay(parseLocalDate(from)) : startOfDay(now),
+        end: to ? endOfDay(parseLocalDate(to)) : endOfDay(now),
       };
     default: {
       const s = new Date(now.getFullYear(), now.getMonth(), 1);
