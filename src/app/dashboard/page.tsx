@@ -76,16 +76,13 @@ export default async function DashboardPage({
     <main className="mx-auto w-full max-w-[1100px] px-[5px] py-4 md:p-8 space-y-6">
       <AutoRefresh seconds={15} />
 
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-800">Calls</h1>
-          {business && (
-            <p className="text-sm text-neutral-500">
-              {business.name} · live activity across your AI receptionist
-            </p>
-          )}
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <h1 className="text-2xl font-bold text-neutral-800">
+          Calls{business?.name ? ` ${business.name}` : ""}
+        </h1>
+        <div className="self-start md:self-auto">
+          <RangePicker />
         </div>
-        <RangePicker />
       </div>
 
       <CallsView calls={rows} businessName={business?.name ?? ""} />

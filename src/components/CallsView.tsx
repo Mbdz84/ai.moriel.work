@@ -59,6 +59,14 @@ function fmtDuration(s: number | null) {
   return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
+// Total talk time across calls: minutes, and hours once it reaches an hour.
+function fmtTotalDuration(totalSec: number) {
+  if (!totalSec) return "0m";
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.round((totalSec % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 function fmtTime(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
     month: "short",
@@ -696,17 +704,15 @@ export default function CallsView({
         .filter(Boolean)
     );
     const withDur = calls.filter((c) => c.duration_sec);
-    const avg = withDur.length
-      ? Math.round(
-          withDur.reduce((t, c) => t + (c.duration_sec ?? 0), 0) / withDur.length
-        )
-      : 0;
+    const totalSec = withDur.reduce((t, c) => t + (c.duration_sec ?? 0), 0);
+    const avg = withDur.length ? Math.round(totalSec / withDur.length) : 0;
     return {
       total: calls.length,
       jobs: calls.filter((c) => !c.spam && c.jobs?.length > 0).length,
       unique: uniq.size,
       avg: fmtDuration(avg || null),
       spam: calls.filter((c) => c.spam).length,
+      totalTime: fmtTotalDuration(totalSec),
     };
   }, [calls]);
 
@@ -802,52 +808,71 @@ export default function CallsView({
     { key: "spam", label: "Spam", count: counts.spam },
   ];
 
+  // Ordered so a 2-column grid pairs them: Calls|Unique, Jobs|Spam, Avg|Total.
+  const kpiItems: { label: string; value: string | number; accent?: string }[] =
+    [
+      { label: "Calls", value: kpis.total },
+      { label: "Unique callers", value: kpis.unique },
+      { label: "Jobs captured", value: kpis.jobs, accent: "text-emerald-600" },
+      { label: "Spam", value: kpis.spam, accent: "text-rose-600" },
+      { label: "Avg. duration", value: kpis.avg },
+      { label: "Total time", value: kpis.totalTime },
+    ];
+
   const ghostBtn =
     "rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100 whitespace-nowrap";
 
   return (
     <div className="space-y-5">
-      {/* KPI tiles */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <Kpi label="Calls" value={kpis.total} />
-        <Kpi label="Jobs captured" value={kpis.jobs} accent="text-emerald-600" />
-        <Kpi label="Unique callers" value={kpis.unique} />
-        <Kpi label="Avg. duration" value={kpis.avg} />
-        <Kpi label="Spam" value={kpis.spam} accent="text-rose-600" />
-      </div>
-
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[220px]">
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search by name, phone, service, address, notes…"
-            className="w-full rounded-lg border border-neutral-300 bg-white pl-3 pr-8 py-2 text-sm"
-          />
-          {q && (
-            <button
-              onClick={() => setQ("")}
-              aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+      {/* KPIs — 2-per-row list on mobile, tiles on desktop */}
+      <div className="md:hidden grid grid-cols-2 gap-2">
+        {kpiItems.map((k) => (
+          <div
+            key={k.label}
+            className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-white shadow-sm px-3 py-2"
+          >
+            <span className="text-sm text-neutral-500">{k.label}</span>
+            <span
+              className={`text-base font-semibold ${k.accent ?? "text-neutral-800"}`}
             >
-              ×
-            </button>
-          )}
-        </div>
-        <button onClick={exportCsv} className={ghostBtn}>
-          Export CSV
-        </button>
+              {k.value}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="hidden md:grid grid-cols-3 lg:grid-cols-6 gap-3">
+        {kpiItems.map((k) => (
+          <Kpi key={k.label} label={k.label} value={k.value} accent={k.accent} />
+        ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Status filter — dropdown */}
-        <label className="flex items-center gap-2 text-sm text-neutral-500">
+      {/* Search — own row */}
+      <div className="relative w-full">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search by name, phone, service, address, notes…"
+          className="w-full rounded-lg border border-neutral-300 bg-white pl-3 pr-8 py-2 text-sm"
+        />
+        {q && (
+          <button
+            onClick={() => setQ("")}
+            aria-label="Clear search"
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
+      {/* Status + Source — always one row, all widths */}
+      <div className="flex items-center gap-2">
+        <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-neutral-500">
           <span className="hidden sm:inline">Status</span>
           <select
             value={filter}
             onChange={(e) => setFilter(e.target.value as Filter)}
-            className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700"
+            className="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700"
           >
             {chips.map((c) => (
               <option key={c.key} value={c.key}>
@@ -857,13 +882,12 @@ export default function CallsView({
           </select>
         </label>
 
-        {/* Source filter — dropdown */}
-        <label className="flex items-center gap-2 text-sm text-neutral-500">
+        <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-neutral-500">
           <span className="hidden sm:inline">Source</span>
           <select
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value)}
-            className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 max-w-56"
+            className="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700"
           >
             <option value="all">All sources ({calls.length})</option>
             {sources.map((s) => (
@@ -873,11 +897,17 @@ export default function CallsView({
             ))}
           </select>
         </label>
+      </div>
 
+      {/* Actions — Export on the left, Expand all on the right */}
+      <div className="flex items-center justify-between gap-2">
+        <button onClick={exportCsv} className={ghostBtn}>
+          Export CSV
+        </button>
         {filtered.length > 0 && (
           <button
             onClick={allOpen ? collapseAll : expandAll}
-            className={`${ghostBtn} ml-auto`}
+            className={ghostBtn}
           >
             {allOpen ? "Collapse all" : "Expand all"}
           </button>
