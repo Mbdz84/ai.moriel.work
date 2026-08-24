@@ -618,7 +618,7 @@ function Kpi({
 }) {
   return (
     <div className="rounded-xl border border-neutral-200 bg-white shadow-sm p-4">
-      <div className="text-xs uppercase tracking-wide text-neutral-400">
+      <div className="text-xs uppercase tracking-wide text-neutral-400 whitespace-nowrap">
         {label}
       </div>
       <div className={`mt-1 text-2xl font-bold ${accent ?? "text-neutral-800"}`}>
