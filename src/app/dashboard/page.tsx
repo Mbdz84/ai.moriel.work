@@ -73,7 +73,7 @@ export default async function DashboardPage({
   const rows = (calls ?? []) as Call[];
 
   return (
-    <main className="mx-auto w-full max-w-[1100px] p-8 space-y-6">
+    <main className="mx-auto w-full max-w-[1100px] px-[5px] py-4 md:p-8 space-y-6">
       <AutoRefresh seconds={15} />
 
       <div className="flex items-center justify-between">
