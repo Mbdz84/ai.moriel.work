@@ -59,12 +59,7 @@ export default function LoginPage() {
           {loading ? "Logging in…" : "Log in"}
         </button>
 
-        <p className="text-sm text-neutral-500">
-          No account?{" "}
-          <Link href="/signup" className="underline">
-            Create a company
-          </Link>
-        </p>
+        
       </form>
     </main>
   );

@@ -5,7 +5,7 @@ export default function Home() {
       <p className="text-neutral-500">
         Telephony CRM for AI receptionists. Foundation is live.
       </p>
-      <div className="flex gap-3 text-sm">
+      <div className="flex gap-3 text-neutral-900 size-4xl">
         <a className="underline" href="/login">Login</a>
         <a className="underline" href="/dashboard">Dashboard</a>
         <a className="underline" href="/settings">Settings</a>
