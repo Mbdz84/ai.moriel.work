@@ -62,7 +62,7 @@ export default async function DashboardPage({
   const { data: calls } = await supabase
     .from("calls")
     .select(
-      "id, from_number, duration_sec, cost, status, ended_reason, recording_url, transcript, created_at, spam, source, jobs(*)"
+      "id, from_number, to_number, duration_sec, cost, status, ended_reason, recording_url, transcript, created_at, spam, source, jobs(*)"
     )
     .eq("business_id", businessId)
     .gte("created_at", range.start.toISOString())
@@ -71,6 +71,15 @@ export default async function DashboardPage({
     .limit(200);
 
   const rows = (calls ?? []) as Call[];
+
+  // Default number to ring when returning a call (set on Company settings).
+  const { data: biz } = await supabase
+    .from("businesses")
+    .select("callback_number")
+    .eq("id", businessId)
+    .maybeSingle();
+  const defaultCallback =
+    (biz as { callback_number?: string | null } | null)?.callback_number ?? "";
 
   return (
     <main className="mx-auto w-full max-w-[1100px] px-[5px] py-4 md:p-8 space-y-6">
@@ -85,7 +94,11 @@ export default async function DashboardPage({
         </div>
       </div>
 
-      <CallsView calls={rows} businessName={business?.name ?? ""} />
+      <CallsView
+        calls={rows}
+        businessName={business?.name ?? ""}
+        defaultCallback={defaultCallback}
+      />
     </main>
   );
 }

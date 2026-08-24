@@ -34,10 +34,12 @@ export async function updateCompany(formData: FormData) {
   const { supabase, businessId } = await requireAdmin();
   const name = String(formData.get("name") ?? "").trim();
   const companyId = String(formData.get("company_id") ?? "").trim();
+  // Default number to ring when returning a call from the dashboard.
+  const callbackNumber = String(formData.get("callback_number") ?? "").trim();
 
   const { error } = await supabase
     .from("businesses")
-    .update({ name, company_id: companyId })
+    .update({ name, company_id: companyId, callback_number: callbackNumber })
     .eq("id", businessId);
 
   redirect(

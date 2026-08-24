@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import CallbackButton from "./CallbackButton";
 
 export type Job = {
   customer_name: string | null;
@@ -18,6 +19,7 @@ export type Job = {
 export type Call = {
   id: string;
   from_number: string | null;
+  to_number: string | null;
   duration_sec: number | null;
   cost: number | null;
   status: string | null;
@@ -181,6 +183,9 @@ function StatusBadge({ call }: { call: Call }) {
   if (call.spam) {
     return <span className={`${cls} bg-rose-100 text-rose-700`}>Spam</span>;
   }
+  if (call.source === "Callback") {
+    return <span className={`${cls} bg-sky-100 text-sky-700`}>Callback</span>;
+  }
   if (job?.qualified === false) {
     return <span className={`${cls} bg-amber-100 text-amber-700`}>Out of scope</span>;
   }
@@ -230,11 +235,13 @@ function Chevron({ open }: { open: boolean }) {
 function CallCard({
   call,
   businessName,
+  defaultCallback,
   open,
   onToggle,
 }: {
   call: Call;
   businessName: string;
+  defaultCallback?: string | null;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -260,6 +267,11 @@ function CallCard({
       ? j.phone
       : null;
   const addr = j?.address ? splitAddress(j.address) : null;
+
+  // The best number to reach this client at, and whether a callback makes
+  // sense (real number + not a spam row).
+  const clientNumber = callbackOf(call) ?? null;
+  const canCallBack = !call.spam && isRealPhone(clientNumber);
 
   // Up to two distinct real phone numbers for the caller (callback + caller ID),
   // deduped by last-10-digits. Used by the mobile card's phone1/phone2 lines.
@@ -436,10 +448,19 @@ function CallCard({
           <Field label="Notes" value={j?.notes} />
         </div>
 
-        {/* Footer: delivery pills + copy + show/hide */}
+        {/* Footer: delivery pills + call back + copy + show/hide */}
         <div className="flex items-center justify-between gap-2 pt-1">
           <DeliveryPills job={j} />
           <div className="flex items-center gap-2">
+            {canCallBack && (
+              <CallbackButton
+                callId={call.id}
+                clientNumber={clientNumber}
+                defaultNumber={defaultCallback}
+                label="Call"
+                className="rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2 py-1 whitespace-nowrap"
+              />
+            )}
             <button
               onClick={copy}
               title={sms}
@@ -508,13 +529,22 @@ function CallCard({
                 </span>
                 <DeliveryPills job={j} />
               </div>
-              <button
-                onClick={copy}
-                title={sms}
-                className="hidden md:inline-block rounded-lg bg-black text-white text-sm px-3 py-1.5 whitespace-nowrap"
-              >
-                {copied ? "Copied!" : "Copy as SMS"}
-              </button>
+              <div className="hidden md:flex items-center gap-2">
+                {canCallBack && (
+                  <CallbackButton
+                    callId={call.id}
+                    clientNumber={clientNumber}
+                    defaultNumber={defaultCallback}
+                  />
+                )}
+                <button
+                  onClick={copy}
+                  title={sms}
+                  className="rounded-lg bg-black text-white text-sm px-3 py-1.5 whitespace-nowrap"
+                >
+                  {copied ? "Copied!" : "Copy as SMS"}
+                </button>
+              </div>
             </div>
 
             {call.recording_url && <Recording callId={call.id} />}
@@ -679,9 +709,11 @@ function toCsv(calls: Call[]): string {
 export default function CallsView({
   calls,
   businessName,
+  defaultCallback,
 }: {
   calls: Call[];
   businessName: string;
+  defaultCallback?: string | null;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -943,6 +975,7 @@ export default function CallsView({
               key={call.id}
               call={call}
               businessName={businessName}
+              defaultCallback={defaultCallback}
               open={openIds.has(call.id)}
               onToggle={() => toggle(call.id)}
             />

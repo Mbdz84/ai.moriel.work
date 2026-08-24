@@ -29,6 +29,16 @@ export default async function CompanyPage({
 
   const superAdmin = await isSuperAdmin(supabase);
 
+  // Default number to ring when returning a call from the dashboard.
+  const { data: bizRow } = await supabase
+    .from("businesses")
+    .select("callback_number")
+    .eq("id", businessId)
+    .maybeSingle();
+  const callbackNumber =
+    (bizRow as { callback_number?: string | null } | null)?.callback_number ??
+    "";
+
   const { data: members } = await supabase.rpc("get_company_members", {
     b: businessId,
   });
@@ -119,6 +129,21 @@ export default async function CompanyPage({
               defaultValue={active?.company_id ?? ""}
               className={input}
             />
+          </div>
+          <div className="space-y-1">
+            <label className={label}>Default number to connect calls</label>
+            <input
+              name="callback_number"
+              type="tel"
+              defaultValue={callbackNumber}
+              placeholder="+1 555 123 4567"
+              className={input}
+            />
+            <p className="text-xs text-neutral-500">
+              When you click “Call back” on a call, we ring this number first
+              (from your business line), then connect you to the client. You can
+              override it for any single call.
+            </p>
           </div>
           <button
             type="submit"
