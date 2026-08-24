@@ -8,9 +8,13 @@ import type { Membership } from "@/lib/tenant";
 export default function CompanySwitcher({
   memberships,
   activeId,
+  superAdmin = false,
 }: {
   memberships: Membership[];
   activeId: string;
+  // Only super admins may add/create companies. Regular users just switch
+  // between the companies they belong to.
+  superAdmin?: boolean;
 }) {
   const router = useRouter();
 
@@ -58,7 +62,7 @@ export default function CompanySwitcher({
           </option>
         ))
       )}
-      <option value="__add__">+ Add company…</option>
+      {superAdmin && <option value="__add__">+ Add company…</option>}
     </select>
   );
 }

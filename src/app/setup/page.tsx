@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createSupabaseServer } from "@/lib/supabase-server";
+import { isSuperAdmin } from "@/lib/tenant";
 import SetupForm from "@/components/SetupForm";
 
 export default async function SetupPage() {
@@ -9,7 +10,11 @@ export default async function SetupPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  // Reachable for first-time setup AND for adding another company.
+  // Creating/adding a company is a super-admin-only action. Everyone else is
+  // provisioned into a company by the platform, so send them to the dashboard.
+  if (!(await isSuperAdmin(supabase))) redirect("/dashboard");
+
+  // Reachable only by super admins, to add another company.
   return (
     <main className="min-h-screen flex items-center justify-center p-8">
       <div className="w-full max-w-sm space-y-4">

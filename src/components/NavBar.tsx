@@ -17,11 +17,13 @@ type Active = {
 
 export default function NavBar({
   admin,
+  superAdmin,
   active,
   memberships,
   userName,
 }: {
   admin: boolean;
+  superAdmin: boolean;
   active: Active;
   memberships: Membership[];
   userName: string;
@@ -104,6 +106,7 @@ export default function NavBar({
             <CompanySwitcher
               memberships={memberships}
               activeId={active.business_id}
+              superAdmin={superAdmin}
             />
           )}
           <span
@@ -150,6 +153,7 @@ export default function NavBar({
                 <CompanySwitcher
                   memberships={memberships}
                   activeId={active.business_id}
+                  superAdmin={superAdmin}
                 />
                 <div className="flex items-center gap-2">
                   {active.role === "super" && (

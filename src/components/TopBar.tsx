@@ -1,5 +1,5 @@
 import { createSupabaseServer } from "@/lib/supabase-server";
-import { getActiveBusiness, isAdmin } from "@/lib/tenant";
+import { getActiveBusiness, isAdmin, isSuperAdmin } from "@/lib/tenant";
 import NavBar from "@/components/NavBar";
 
 export default async function TopBar() {
@@ -11,6 +11,7 @@ export default async function TopBar() {
 
   const { active, memberships } = await getActiveBusiness(supabase);
   const admin = isAdmin(active?.role);
+  const superAdmin = await isSuperAdmin(supabase);
 
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
   const userName =
@@ -22,6 +23,7 @@ export default async function TopBar() {
   return (
     <NavBar
       admin={admin}
+      superAdmin={superAdmin}
       active={active}
       memberships={memberships}
       userName={userName}
