@@ -120,6 +120,15 @@ export function resolveCallbackPhone(
   return callerNumber || phone || "";
 }
 
+// True when two numbers are the same line, ignoring formatting / country
+// code (compares the last 10 digits). Used to de-dupe the caller ID on texts.
+export function samePhone(a?: string | null, b?: string | null): boolean {
+  const da = (a || "").replace(/\D/g, "");
+  const db = (b || "").replace(/\D/g, "");
+  if (!da || !db) return false;
+  return da.slice(-10) === db.slice(-10);
+}
+
 function buildJobMessage(
   template: string,
   businessName: string,
@@ -128,13 +137,20 @@ function buildJobMessage(
   callerNumber?: string | null,
   opts?: DispatchOptions
 ): string {
+  const callback = resolveCallbackPhone(data.phone, callerNumber);
+  const rawCallerId = (callerNumber ?? "").trim();
+  // Show the caller ID on the text only when it's a different number from the
+  // callback; if the caller gave the same number they called from, {caller_id}
+  // is blank and its template line drops out (number shown once).
+  const callerIdForSms =
+    rawCallerId && !samePhone(rawCallerId, callback) ? rawCallerId : "";
   return renderSmsTemplate(template, {
     business: businessName,
     source: opts?.call?.source || opts?.source?.label || businessName,
     agent: agentName,
     name: data.name ?? "",
-    phone: resolveCallbackPhone(data.phone, callerNumber),
-    caller_id: callerNumber ?? "",
+    phone: callback,
+    caller_id: callerIdForSms,
     address: opts?.smsAddress || data.address || "",
     summary: buildJobSummary(data),
     service: titleize(data.service_type),
@@ -191,8 +207,9 @@ function buildCrmJobBody(
   const body: Record<string, unknown> = { origin: "ai_generated" };
   if (data.name) body.customerName = data.name;
   if (phone) body.customerPhone = phone;
-  // Secondary number = the caller ID, when it isn't the same as the callback.
-  if (callerId && callerId !== phone) body.customerPhone2 = callerId;
+  // Secondary number = the caller ID. Sent alongside the given callback even
+  // when the two are identical, so the CRM always records both numbers.
+  if (callerId) body.customerPhone2 = callerId;
   if (address) body.customerAddress = address;
   if (description) body.description = description;
   if (jobType) body.jobType = jobType;
