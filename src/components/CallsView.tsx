@@ -141,16 +141,35 @@ function callbackOf(call: Call) {
   return isRealPhone(j?.phone) ? j?.phone : call.from_number || j?.phone;
 }
 
+// Up to two distinct real phone numbers for a call (callback # + caller ID),
+// deduped by last-10-digits. Used by both the card's phone lines and the SMS.
+function phonesOf(call: Call): string[] {
+  const j = call.jobs?.[0];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const n of [callbackOf(call), call.from_number, j?.phone]) {
+    if (!isRealPhone(n)) continue;
+    const key = (n || "").replace(/\D/g, "").slice(-10);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(n as string);
+  }
+  return out;
+}
+
 function buildSms(businessName: string, call: Call): string {
   const j = call.jobs?.[0];
-  return [
+  const phones = phonesOf(call);
+  const lines = [
     call.source || businessName,
     `Name: ${j?.customer_name || "—"}`,
     `Address: ${j?.address || "—"}`,
-    `Phone: ${callbackOf(call) || "—"}`,
-    `Type: ${titleize(j?.service_type) || "—"}`,
-    `Description: ${j?.notes || titleize(j?.property_type) || "—"}`,
-  ].join("\n");
+    `Phone: ${phones[0] || "—"}`,
+  ];
+  if (phones[1]) lines.push(`Phone 2: ${phones[1]}`);
+  lines.push(`Type: ${titleize(j?.service_type) || "—"}`);
+  lines.push(`Description: ${j?.notes || titleize(j?.property_type) || "—"}`);
+  return lines.join("\n");
 }
 
 function initials(name: string) {
@@ -301,20 +320,14 @@ function CallCard({
   const clientNumber = callbackOf(call) ?? null;
   const canCallBack = !call.spam && isRealPhone(clientNumber);
 
-  // Up to two distinct real phone numbers for the caller (callback + caller ID),
-  // deduped by last-10-digits. Used by the mobile card's phone1/phone2 lines.
-  const phoneNumbers: string[] = (() => {
-    const out: string[] = [];
-    const seen = new Set<string>();
-    for (const n of [callbackOf(call), call.from_number, j?.phone]) {
-      if (!isRealPhone(n)) continue;
-      const key = (n || "").replace(/\D/g, "").slice(-10);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(n as string);
-    }
-    return out;
-  })();
+  // Spam presentation. A "blocked" call (failed the press-1 gate) collapses to
+  // a single status line; a call that came in but was tagged spam keeps only
+  // duration + cost. Everything else renders the full detail.
+  const isBlocked = call.status === "blocked";
+  const isPlainSpam = !!call.spam && !isBlocked;
+
+  // Up to two distinct real phone numbers for the caller (callback + caller ID).
+  const phoneNumbers = phonesOf(call);
   const phone1 = phoneNumbers[0] ?? null;
   const phone2 = phoneNumbers[1] ?? null;
 
@@ -357,10 +370,20 @@ function CallCard({
           )}
         </div>
 
-        {/* Job — service, then address on two lines */}
+        {/* Job — service, then address on two lines. Spam/blocked rows drop
+            these details: blocked shows the status line, plain spam shows
+            nothing (duration + cost stay in the date column). */}
+        {isBlocked ? (
+          <div className="min-w-0 text-sm text-neutral-500 truncate">
+            {call.status}
+            {call.ended_reason ? ` · ${call.ended_reason}` : ""}
+          </div>
+        ) : isPlainSpam ? (
+          <div className="min-w-0" />
+        ) : (
         <div className="min-w-0">
           <div className="font-medium truncate">
-            {service || (call.spam ? "Blocked call" : "—")}
+            {service || "—"}
           </div>
           {addr ? (
             <>
@@ -383,10 +406,11 @@ function CallCard({
             </>
           ) : (
             <div className="text-sm text-neutral-500 truncate">
-              {property || (call.spam ? call.ended_reason : "") || "—"}
+              {property || "—"}
             </div>
           )}
         </div>
+        )}
 
         {/* Date / time */}
         <div
@@ -444,7 +468,27 @@ function CallCard({
 
         <div className="border-t border-neutral-200" />
 
-        {/* Body: compact labelled fields — labels always show, "—" when empty */}
+        {/* Body: compact labelled fields — labels always show, "—" when empty.
+            Blocked calls show only the status line; plain-spam calls show only
+            Duration + Cost. */}
+        {isBlocked ? (
+          <div className="text-sm text-neutral-500">
+            {call.status}
+            {call.ended_reason ? ` · ${call.ended_reason}` : ""}
+          </div>
+        ) : isPlainSpam ? (
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <div>
+              <Field label="Duration" value={fmtDuration(call.duration_sec)} />
+            </div>
+            <div className="text-right">
+              <Field
+                label="Cost"
+                value={call.cost != null ? `$${call.cost.toFixed(2)}` : null}
+              />
+            </div>
+          </div>
+        ) : (
         <div className="space-y-1.5 text-sm">
           {/* Name + Service on the left; Phone / Phone 2 stacked on the right */}
           <div className="flex items-start justify-between gap-3">
@@ -475,8 +519,22 @@ function CallCard({
 
           <Field label="Notes" value={j?.notes} />
         </div>
+        )}
 
-        {/* Footer: delivery pills + call back + copy + show/hide */}
+        {/* Footer: delivery pills + call back + copy + show/hide.
+            Blocked calls have nothing to act on, so no footer; a plain-spam
+            call keeps only the Details/Hide toggle (recording + transcript). */}
+        {isBlocked ? null : isPlainSpam ? (
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              onClick={onToggle}
+              className="flex items-center gap-0.5 text-xs text-neutral-600 hover:text-neutral-900"
+            >
+              {open ? "Hide" : "Details"}
+              <Chevron open={open} />
+            </button>
+          </div>
+        ) : (
         <div className="flex items-center justify-between gap-2 pt-1">
           <DeliveryPills job={j} />
           <div className="flex items-center gap-2">
@@ -505,6 +563,7 @@ function CallCard({
             </button>
           </div>
         </div>
+        )}
       </div>
 
       {/* ============ SHARED expandable detail ============ */}
