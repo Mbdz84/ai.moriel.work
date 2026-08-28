@@ -42,7 +42,7 @@ export default async function SourcesPage({
   const { data: existing } = await supabase
     .from("sources")
     .select(
-      "assistant_id, label, agent_name, from_number, extra_sms_to, extra_json_url, extra_json_enabled, extra_json_key, extra_json_format, exclude_from_global, notify_spam, caller_sms_enabled, caller_link, caller_link_label, caller_sms_template"
+      "assistant_id, label, agent_name, from_number, phone_number, extra_sms_to, extra_json_url, extra_json_enabled, extra_json_key, extra_json_format, exclude_from_global, notify_spam, caller_sms_enabled, caller_link, caller_link_label, caller_sms_template"
     )
     .eq("business_id", businessId);
   // Never send the raw API key to the browser — only whether one is set and

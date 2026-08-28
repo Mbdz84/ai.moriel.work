@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import CallbackButton from "./CallbackButton";
 
 export type Job = {
@@ -32,7 +32,35 @@ export type Call = {
   jobs: Job[];
 };
 
-type Filter = "all" | "qualified" | "out_of_scope" | "spam" | "not_texted";
+type Status = "new" | "qualified" | "out_of_scope" | "callback" | "spam";
+
+// The five display statuses, in the order shown in the checkbox menu. These
+// mirror what <StatusBadge> renders on each call.
+const STATUS_ORDER: Status[] = [
+  "new",
+  "qualified",
+  "out_of_scope",
+  "callback",
+  "spam",
+];
+const STATUS_LABELS: Record<Status, string> = {
+  new: "New",
+  qualified: "Qualified",
+  out_of_scope: "Out of scope",
+  callback: "Callback",
+  spam: "Spam",
+};
+
+// Bucket a call into exactly one status, using the same precedence as
+// <StatusBadge> so the checkboxes match the badges the user sees.
+function callStatus(call: Call): Status {
+  if (call.spam) return "spam";
+  if (call.source === "Callback") return "callback";
+  const j = call.jobs?.[0];
+  if (j?.qualified === false) return "out_of_scope";
+  if (j?.qualified === true) return "qualified";
+  return "new";
+}
 
 // Detail keys we never surface in the "Collected details" panel.
 const HIDDEN_DETAIL_KEYS = new Set([
@@ -679,13 +707,7 @@ function toCsv(calls: Call[]): string {
   ];
   const rows = calls.map((c) => {
     const j = c.jobs?.[0];
-    const status = c.spam
-      ? "Spam"
-      : j?.qualified === false
-      ? "Out of scope"
-      : j
-      ? "Qualified"
-      : "New";
+    const status = STATUS_LABELS[callStatus(c)];
     return [
       new Date(c.created_at).toISOString(),
       c.from_number ?? "",
@@ -706,6 +728,97 @@ function toCsv(calls: Call[]): string {
   return [header.join(","), ...rows].join("\n");
 }
 
+// Multi-select status filter: a button that opens a checkbox menu, one box per
+// status. All are checked by default; unchecking one hides those calls.
+function StatusMenu({
+  counts,
+  visible,
+  onChange,
+}: {
+  counts: Record<Status, number>;
+  visible: Set<Status>;
+  onChange: (next: Set<Status>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Close the menu when clicking anywhere outside it.
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+
+  const allOn = STATUS_ORDER.every((sKey) => visible.has(sKey));
+  const summary = allOn
+    ? "All statuses"
+    : STATUS_ORDER.filter((sKey) => visible.has(sKey))
+        .map((sKey) => STATUS_LABELS[sKey])
+        .join(", ") || "None shown";
+
+  function toggle(sKey: Status) {
+    const next = new Set(visible);
+    if (next.has(sKey)) next.delete(sKey);
+    else next.add(sKey);
+    onChange(next);
+  }
+
+  return (
+    <div ref={ref} className="relative min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700"
+      >
+        <span className="truncate">{summary}</span>
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <div className="absolute left-0 z-20 mt-1 w-full min-w-[13rem] rounded-lg border border-neutral-200 bg-white p-1 shadow-lg">
+          {STATUS_ORDER.map((sKey) => (
+            <label
+              key={sKey}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-neutral-50"
+            >
+              <input
+                type="checkbox"
+                checked={visible.has(sKey)}
+                onChange={() => toggle(sKey)}
+                className="h-4 w-4 rounded border-neutral-300 accent-indigo-600"
+              />
+              <span className="flex-1 text-neutral-700">
+                {STATUS_LABELS[sKey]}
+              </span>
+              <span className="tabular-nums text-xs text-neutral-400">
+                {counts[sKey]}
+              </span>
+            </label>
+          ))}
+          <div className="mt-1 flex items-center justify-between border-t border-neutral-200 px-2 pt-1.5">
+            <button
+              type="button"
+              onClick={() => onChange(new Set(STATUS_ORDER))}
+              className="text-xs text-indigo-600 hover:underline"
+            >
+              Show all
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange(new Set())}
+              className="text-xs text-neutral-500 hover:underline"
+            >
+              Hide all
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CallsView({
   calls,
   businessName,
@@ -716,7 +829,9 @@ export default function CallsView({
   defaultCallback?: string | null;
 }) {
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [visibleStatuses, setVisibleStatuses] = useState<Set<Status>>(
+    () => new Set(STATUS_ORDER)
+  );
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
   // Mobile only: collapse the stats + search + filters + actions behind a toggle
@@ -776,27 +891,22 @@ export default function CallsView({
   );
 
   const counts = useMemo(() => {
-    const c = { all: sourceScoped.length, qualified: 0, out_of_scope: 0, spam: 0, not_texted: 0 };
-    for (const call of sourceScoped) {
-      const j = call.jobs?.[0];
-      if (call.spam) c.spam++;
-      else if (j?.qualified === false) c.out_of_scope++;
-      else if (j) c.qualified++;
-      if (j && !j.dispatched_sms && !call.spam) c.not_texted++;
-    }
+    const c: Record<Status, number> = {
+      new: 0,
+      qualified: 0,
+      out_of_scope: 0,
+      callback: 0,
+      spam: 0,
+    };
+    for (const call of sourceScoped) c[callStatus(call)]++;
     return c;
   }, [sourceScoped]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return sourceScoped.filter((call) => {
+      if (!visibleStatuses.has(callStatus(call))) return false;
       const j = call.jobs?.[0];
-      if (filter === "qualified" && !(!call.spam && j && j.qualified !== false))
-        return false;
-      if (filter === "out_of_scope" && !(j && j.qualified === false)) return false;
-      if (filter === "spam" && !call.spam) return false;
-      if (filter === "not_texted" && !(j && !j.dispatched_sms && !call.spam))
-        return false;
       if (!needle) return true;
       const hay = [
         j?.customer_name,
@@ -813,7 +923,7 @@ export default function CallsView({
         .toLowerCase();
       return hay.includes(needle);
     });
-  }, [sourceScoped, q, filter]);
+  }, [sourceScoped, q, visibleStatuses]);
 
   const allOpen =
     filtered.length > 0 && filtered.every((c) => openIds.has(c.id));
@@ -834,14 +944,6 @@ export default function CallsView({
     a.click();
     URL.revokeObjectURL(url);
   }
-
-  const chips: { key: Filter; label: string; count: number }[] = [
-    { key: "all", label: "All", count: counts.all },
-    { key: "qualified", label: "Qualified", count: counts.qualified },
-    { key: "out_of_scope", label: "Out of scope", count: counts.out_of_scope },
-    { key: "not_texted", label: "Not texted", count: counts.not_texted },
-    { key: "spam", label: "Spam", count: counts.spam },
-  ];
 
   // Ordered so a 2-column grid pairs them: Calls|Unique, Jobs|Spam, Avg|Total.
   const kpiItems: { label: string; value: string | number; accent?: string }[] =
@@ -913,20 +1015,14 @@ export default function CallsView({
 
       {/* Status + Source — always one row, all widths */}
       <div className="flex items-center gap-2">
-        <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-neutral-500">
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-sm text-neutral-500">
           <span className="hidden sm:inline">Status</span>
-          <select
-            value={filter}
-            onChange={(e) => setFilter(e.target.value as Filter)}
-            className="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700"
-          >
-            {chips.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.label} ({c.count})
-              </option>
-            ))}
-          </select>
-        </label>
+          <StatusMenu
+            counts={counts}
+            visible={visibleStatuses}
+            onChange={setVisibleStatuses}
+          />
+        </div>
 
         <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-neutral-500">
           <span className="hidden sm:inline">Source</span>

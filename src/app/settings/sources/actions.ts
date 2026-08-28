@@ -93,6 +93,7 @@ export async function saveSources(formData: FormData) {
     label: get("label", assistant_id),
     agent_name: get("agent_name", assistant_id) || null,
     from_number: get("from_number", assistant_id) || null,
+    phone_number: get("phone_number", assistant_id) || null,
     extra_sms_to: numbers(assistant_id),
     extra_json_url: get("extra_json_url", assistant_id),
     extra_json_enabled: bool("extra_json_enabled", assistant_id),

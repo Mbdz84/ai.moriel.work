@@ -7,6 +7,7 @@ export type SourceCfg = {
   label?: string | null;
   agent_name?: string | null;
   from_number?: string | null;
+  phone_number?: string | null;
   extra_sms_to?: string | null;
   extra_json_url?: string | null;
   extra_json_enabled?: boolean | null;
@@ -182,7 +183,7 @@ export default function SourceCard({
         </div>
 
         <div className="space-y-1">
-          <label className={label}>Outbound number</label>
+          <label className={label}>Outbound number for texts</label>
           <NumberSelect
             name={`from_number::${id}`}
             defaultValue={cfg?.from_number || ""}
@@ -198,6 +199,21 @@ export default function SourceCard({
               : ""}{" "}
             Blank uses the account default
             {accountNumber ? ` (${accountNumber})` : ""}.
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <label className={label}>Source number (Call Back Button dial from selected number)</label>
+          <NumberSelect
+            name={`phone_number::${id}`}
+            defaultValue={cfg?.phone_number || assignedNumber}
+            numbers={twilioNumbers}
+            blankLabel="Not set"
+          />
+          <p className="text-xs text-neutral-400">
+            The number callers reach this source on. Used as the caller ID
+            when you place a callback, and to tag blocked/spam calls with
+            this source.
           </p>
         </div>
 

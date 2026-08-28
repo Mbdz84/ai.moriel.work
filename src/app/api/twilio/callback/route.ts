@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   // client's number server-side rather than trusting the browser.
   const { data: call } = await supabase
     .from("calls")
-    .select("id, business_id, from_number, to_number, spam, jobs(phone)")
+    .select("id, business_id, from_number, to_number, spam, assistant_id, jobs(phone)")
     .eq("id", callId)
     .maybeSingle();
 
@@ -52,6 +52,7 @@ export async function POST(req: NextRequest) {
     business_id: string;
     from_number: string | null;
     to_number: string | null;
+    assistant_id: string | null;
     jobs: { phone: string | null }[] | null;
   };
   const c = call as unknown as CallRow;
@@ -78,8 +79,26 @@ export async function POST(req: NextRequest) {
     .eq("business_id", c.business_id)
     .maybeSingle();
 
+  // Prefer the source's own inbound number (the line callers dial for this
+  // brand) as the caller ID, so the callback shows the right number. Falls
+  // back to the number originally dialed, then the account default.
+  let sourcePhone = "";
+  if (c.assistant_id) {
+    const { data: src } = await supabase
+      .from("sources")
+      .select("phone_number")
+      .eq("business_id", c.business_id)
+      .eq("assistant_id", c.assistant_id)
+      .maybeSingle();
+    sourcePhone = normalizePhone(
+      (src as { phone_number?: string | null } | null)?.phone_number
+    );
+  }
+
   const callerId =
-    normalizePhone(c.to_number) || normalizePhone(cred?.twilio_number);
+    sourcePhone ||
+    normalizePhone(c.to_number) ||
+    normalizePhone(cred?.twilio_number);
   if (!callerId) {
     return NextResponse.json(
       {
