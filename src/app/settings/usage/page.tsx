@@ -12,6 +12,28 @@ type Row = {
   created_at: string;
 };
 
+// Twilio telephony is billed separately from Vapi (we bring our own number),
+// so it never appears in the Vapi `cost`. Estimate it from talk time: Twilio
+// bills per started minute. Our call flow can have TWO metered legs of roughly
+// equal duration — the inbound PSTN leg (caller -> Twilio number) and, if we
+// bridge to Vapi with <Dial><Sip>, the outbound SIP leg (Twilio -> Vapi). Both
+// rates are configurable and summed; check your Twilio console usage for a real
+// call to set them (a single Elastic SIP Trunking origination charge would go
+// entirely in the inbound rate with the SIP rate left at 0).
+const TWILIO_INBOUND_RATE_PER_MIN =
+  Number(process.env.TWILIO_INBOUND_RATE_PER_MIN) || 0.0085;
+// Outbound SIP leg to Vapi. Default 0 so nothing changes until it's set to the
+// real per-minute rate from your Twilio bill.
+const TWILIO_SIP_RATE_PER_MIN =
+  Number(process.env.TWILIO_SIP_RATE_PER_MIN) || 0;
+const TWILIO_RATE_PER_MIN =
+  TWILIO_INBOUND_RATE_PER_MIN + TWILIO_SIP_RATE_PER_MIN;
+
+function twilioCost(sec: number | null) {
+  if (!sec || sec <= 0) return 0;
+  return Math.ceil(sec / 60) * TWILIO_RATE_PER_MIN;
+}
+
 function usd(n: number) {
   return `$${n.toFixed(2)}`;
 }
@@ -61,10 +83,14 @@ export default async function UsagePage({
 
   const rows = (data ?? []) as Row[];
   const calls = rows.length;
-  const cost = rows.reduce((t, r) => t + (r.cost ?? 0), 0);
+  const vapiCost = rows.reduce((t, r) => t + (r.cost ?? 0), 0);
+  const twilioTotal = rows.reduce((t, r) => t + twilioCost(r.duration_sec), 0);
+  const totalCost = vapiCost + twilioTotal;
   const totalSec = rows.reduce((t, r) => t + (r.duration_sec ?? 0), 0);
 
   const card = "rounded-xl border border-neutral-200 bg-white shadow-sm p-4";
+  const miniCard =
+    "rounded-xl border border-neutral-200 bg-white shadow-sm px-4 py-3";
 
   return (
     <main className="mx-auto w-full max-w-[1100px] p-8 space-y-6">
@@ -91,9 +117,30 @@ export default async function UsagePage({
         </div>
         <div className={card}>
           <div className="text-xs uppercase tracking-wide text-neutral-400">
-            Cost
+            Total cost
           </div>
-          <div className="mt-1 text-2xl font-bold text-indigo-600">{usd(cost)}</div>
+          <div className="mt-1 text-2xl font-bold text-indigo-600">
+            {usd(totalCost)}
+          </div>
+          {/* Vapi + Twilio breakdown */}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className={miniCard}>
+              <div className="text-[10px] uppercase tracking-wide text-neutral-400">
+                Vapi
+              </div>
+              <div className="mt-0.5 text-base font-semibold text-neutral-800">
+                {usd(vapiCost)}
+              </div>
+            </div>
+            <div className={miniCard}>
+              <div className="text-[10px] uppercase tracking-wide text-neutral-400">
+                Twilio
+              </div>
+              <div className="mt-0.5 text-base font-semibold text-neutral-800">
+                {usd(twilioTotal)}
+              </div>
+            </div>
+          </div>
         </div>
         <div className={card}>
           <div className="text-xs uppercase tracking-wide text-neutral-400">
@@ -106,19 +153,25 @@ export default async function UsagePage({
       </div>
 
       <p className="text-xs text-neutral-500">
-        Cost is the raw Vapi usage per call. Add your markup when billing clients.
+        Vapi cost is the raw usage Vapi reports per call. Twilio cost is an
+        estimate from talk time at {usd(TWILIO_RATE_PER_MIN)}/min (inbound{" "}
+        {usd(TWILIO_INBOUND_RATE_PER_MIN)} + SIP {usd(TWILIO_SIP_RATE_PER_MIN)};
+        set TWILIO_INBOUND_RATE_PER_MIN / TWILIO_SIP_RATE_PER_MIN to change). Add
+        your markup when billing clients.
       </p>
 
       <section className="space-y-2">
         <h2 className="font-semibold text-neutral-800">Calls in range</h2>
         <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm">
-          <table className="w-full text-sm min-w-[480px]">
+          <table className="w-full text-sm min-w-[640px]">
             <thead>
               <tr className="text-left text-neutral-400 border-b border-neutral-200">
                 <th className="py-2 px-4 font-medium">When</th>
                 <th className="py-2 px-4 font-medium">Caller</th>
                 <th className="py-2 px-4 font-medium">Duration</th>
-                <th className="py-2 px-4 font-medium text-right">Cost</th>
+                <th className="py-2 px-4 font-medium text-right">Vapi cost</th>
+                <th className="py-2 px-4 font-medium text-right">Twilio cost</th>
+                <th className="py-2 px-4 font-medium text-right">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -130,11 +183,17 @@ export default async function UsagePage({
                   <td className="py-2 px-4 text-right">
                     {r.cost != null ? usd(r.cost) : "—"}
                   </td>
+                  <td className="py-2 px-4 text-right">
+                    {r.duration_sec ? usd(twilioCost(r.duration_sec)) : "—"}
+                  </td>
+                  <td className="py-2 px-4 text-right font-medium text-neutral-800">
+                    {usd((r.cost ?? 0) + twilioCost(r.duration_sec))}
+                  </td>
                 </tr>
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="py-4 px-4 text-neutral-500">
+                  <td colSpan={6} className="py-4 px-4 text-neutral-500">
                     No calls in this range.
                   </td>
                 </tr>

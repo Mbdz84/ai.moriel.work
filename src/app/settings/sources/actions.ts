@@ -75,14 +75,30 @@ export async function saveSources(formData: FormData) {
 
   // The API key field is left blank unless the admin is changing it, so keep
   // the stored key when no new value is submitted (one-time insert).
-  const { data: existingKeys } = await supabase
+  const { data: existingCfg } = await supabase
     .from("sources")
-    .select("assistant_id, extra_json_key")
+    .select("assistant_id, extra_json_key, extra_json_url, extra_json_format")
     .eq("business_id", businessId);
   const keyByAssistant = new Map(
-    (existingKeys ?? []).map((r) => [
+    (existingCfg ?? []).map((r) => [
       r.assistant_id as string,
       (r.extra_json_key as string | null) || "",
+    ])
+  );
+  // The CRM URL/format inputs sit inside a card that renders `hidden` when the
+  // toggle is off, so a save with the toggle loaded-off submits them blank.
+  // Preserve the stored value on a blank submit (same protection the key has)
+  // so one save can't wipe every source's CRM endpoint.
+  const urlByAssistant = new Map(
+    (existingCfg ?? []).map((r) => [
+      r.assistant_id as string,
+      (r.extra_json_url as string | null) || "",
+    ])
+  );
+  const fmtByAssistant = new Map(
+    (existingCfg ?? []).map((r) => [
+      r.assistant_id as string,
+      (r.extra_json_format as string | null) || "",
     ])
   );
 
@@ -95,12 +111,16 @@ export async function saveSources(formData: FormData) {
     from_number: get("from_number", assistant_id) || null,
     phone_number: get("phone_number", assistant_id) || null,
     extra_sms_to: numbers(assistant_id),
-    extra_json_url: get("extra_json_url", assistant_id),
+    extra_json_url:
+      get("extra_json_url", assistant_id) ||
+      (urlByAssistant.get(assistant_id) ?? ""),
     extra_json_enabled: bool("extra_json_enabled", assistant_id),
     extra_json_key:
       get("extra_json_key", assistant_id) ||
       (keyByAssistant.get(assistant_id) ?? ""),
-    extra_json_format: get("extra_json_format", assistant_id) || "crm",
+    extra_json_format:
+      get("extra_json_format", assistant_id) ||
+      (fmtByAssistant.get(assistant_id) || "crm"),
     exclude_from_global: bool("exclude_from_global", assistant_id),
     notify_spam: bool("notify_spam", assistant_id),
     caller_sms_enabled: bool("caller_sms_enabled", assistant_id),
