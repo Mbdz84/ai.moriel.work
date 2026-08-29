@@ -207,9 +207,11 @@ function buildCrmJobBody(
   const body: Record<string, unknown> = { origin: "ai_generated" };
   if (data.name) body.customerName = data.name;
   if (phone) body.customerPhone = phone;
-  // Secondary number = the caller ID. Sent alongside the given callback even
-  // when the two are identical, so the CRM always records both numbers.
-  if (callerId) body.customerPhone2 = callerId;
+  // Secondary number = the caller ID, but only when it's a genuinely different
+  // line from the primary. If the callback and caller ID are the same number
+  // (ignoring formatting / country code), omit phone2 so the CRM doesn't record
+  // the same number twice.
+  if (callerId && !samePhone(callerId, phone)) body.customerPhone2 = callerId;
   if (address) body.customerAddress = address;
   if (description) body.description = description;
   if (jobType) body.jobType = jobType;
