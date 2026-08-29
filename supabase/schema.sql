@@ -98,6 +98,7 @@ create table if not exists calls (
   ended_reason  text,                           -- e.g. caller-hangup, silence-timeout
   recording_url text,
   transcript    text,
+  messages      jsonb,
   created_at    timestamptz not null default now()
 );
 

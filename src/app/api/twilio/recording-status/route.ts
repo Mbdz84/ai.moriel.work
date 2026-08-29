@@ -39,5 +39,16 @@ export async function POST(req: NextRequest) {
     console.error("recording-status update failed", error);
     return NextResponse.json({ error: "db" }, { status: 500 });
   }
+
+  // Safety net: a recording only exists once the call has ended, so if the
+  // call-status webhook never landed (and the row is still "in_progress"),
+  // flip it to completed here. Scoped to in_progress so we never clobber a
+  // more specific terminal status (busy / no-answer / failed) already set.
+  await admin
+    .from("calls")
+    .update({ status: "completed", ended_at: new Date().toISOString() })
+    .eq("id", rowId)
+    .eq("status", "in_progress");
+
   return NextResponse.json({ ok: true });
 }

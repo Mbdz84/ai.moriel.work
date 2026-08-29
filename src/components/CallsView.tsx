@@ -26,6 +26,9 @@ export type Call = {
   ended_reason: string | null;
   recording_url: string | null;
   transcript: string | null;
+  messages:
+    | { role: string | null; message: string; secondsFromStart: number | null }[]
+    | null;
   created_at: string;
   spam: boolean | null;
   source: string | null;
@@ -325,6 +328,9 @@ function CallCard({
   // duration + cost. Everything else renders the full detail.
   const isBlocked = call.status === "blocked";
   const isPlainSpam = !!call.spam && !isBlocked;
+  // A click-to-call "Callback" row: from_number = client, to_number = the
+  // business/source line we dialed from. Shown as From (source) -> To (client).
+  const isCallback = call.source === "Callback";
 
   // Up to two distinct real phone numbers for the caller (callback + caller ID).
   const phoneNumbers = phonesOf(call);
@@ -350,7 +356,18 @@ function CallCard({
       >
         <Avatar name={name} spam={!!call.spam} />
 
-        {/* Caller — name + up to two numbers */}
+        {/* Caller — name + numbers. A callback shows the direction of the
+            returned call: From the business/source line, To the client. */}
+        {isCallback ? (
+          <div className="min-w-0">
+            <div className="font-medium truncate">
+              From: {call.to_number || "—"}
+            </div>
+            <div className="text-sm text-neutral-500 truncate">
+              To: {call.from_number || "—"}
+            </div>
+          </div>
+        ) : (
         <div className="min-w-0">
           <div className="font-medium truncate">{name}</div>
           <div className="text-sm text-neutral-500 truncate">
@@ -369,6 +386,7 @@ function CallCard({
             </div>
           )}
         </div>
+        )}
 
         {/* Job — service, then address on two lines. Spam/blocked rows drop
             these details: blocked shows the status line, plain spam shows
@@ -378,7 +396,7 @@ function CallCard({
             {call.status}
             {call.ended_reason ? ` · ${call.ended_reason}` : ""}
           </div>
-        ) : isPlainSpam ? (
+        ) : isPlainSpam || isCallback ? (
           <div className="min-w-0" />
         ) : (
         <div className="min-w-0">
@@ -451,9 +469,20 @@ function CallCard({
             >
               {fmtTime(call.created_at)}
             </div>
-            <div className="font-semibold text-neutral-900 truncate">
-              {call.from_number || "—"}
-            </div>
+            {isCallback ? (
+              <>
+                <div className="font-semibold text-neutral-900 truncate">
+                  From: {call.to_number || "—"}
+                </div>
+                <div className="text-sm text-neutral-500 truncate">
+                  To: {call.from_number || "—"}
+                </div>
+              </>
+            ) : (
+              <div className="font-semibold text-neutral-900 truncate">
+                {call.from_number || "—"}
+              </div>
+            )}
           </div>
           {/* Right: status on top, source under it */}
           <div className="flex flex-none flex-col items-end gap-1">
@@ -471,7 +500,7 @@ function CallCard({
         {/* Body: compact labelled fields — labels always show, "—" when empty.
             Blocked calls show only the status line; plain-spam calls show only
             Duration + Cost. */}
-        {isBlocked ? (
+        {isCallback ? null : isBlocked ? (
           <div className="text-sm text-neutral-500">
             {call.status}
             {call.ended_reason ? ` · ${call.ended_reason}` : ""}
@@ -569,6 +598,16 @@ function CallCard({
       {/* ============ SHARED expandable detail ============ */}
       {open && (
         <div className="border-t border-neutral-200 bg-neutral-50 p-4 space-y-4">
+          {isCallback ? (
+            <>
+              <Field
+                label="Date / time"
+                value={fmtDateTimeTz(call.created_at)}
+              />
+              {call.recording_url && <Recording callId={call.id} />}
+            </>
+          ) : (
+            <>
           <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-sm">
             <Field label="Date / time" value={fmtDateTimeTz(call.created_at)} />
             {call.source && <Field label="Source" value={call.source} />}
@@ -636,17 +675,20 @@ function CallCard({
 
             {call.recording_url && <Recording callId={call.id} />}
 
-            {call.transcript && (
+            {(call.transcript ||
+              (call.messages && call.messages.length > 0)) && (
               <details className="text-sm">
                 <summary className="cursor-pointer text-neutral-500">
                   Transcript
                 </summary>
                 <div className="mt-2 space-y-1">
-                  {renderTranscript(call.transcript)}
+                  {renderTranscriptTimeline(call.messages, call.transcript)}
                 </div>
               </details>
             )}
           </div>
+            </>
+          )}
         </div>
       )}
     </li>
@@ -696,6 +738,42 @@ function Recording({ callId }: { callId: string }) {
       </div>
     </div>
   );
+}
+
+// Format seconds-from-call-start as m:ss for the transcript timeline.
+function fmtClock(sec: number | null): string {
+  if (sec == null || !isFinite(sec)) return "";
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// Render the transcript with a timestamp on each line. Prefers the structured
+// messages array (role + secondsFromStart) when present; falls back to the
+// plain transcript string for calls recorded before messages were stored.
+function renderTranscriptTimeline(
+  messages:
+    | { role: string | null; message: string; secondsFromStart: number | null }[]
+    | null,
+  transcript: string | null
+) {
+  if (!messages || messages.length === 0) {
+    return transcript ? renderTranscript(transcript) : null;
+  }
+  const isAi = (role: string | null) =>
+    !!role && /^(ai|bot|assistant|agent)$/i.test(role);
+  return messages.map((m, i) => (
+    <p
+      key={i}
+      className={`flex gap-2 whitespace-pre-wrap ${
+        isAi(m.role) ? "text-blue-600" : "text-neutral-900"
+      }`}
+    >
+      <span className="shrink-0 font-mono text-xs text-neutral-400 tabular-nums pt-0.5">
+        {fmtClock(m.secondsFromStart)}
+      </span>
+      <span>{m.message}</span>
+    </p>
+  ));
 }
 
 // Render a Vapi transcript string with the AI's lines in blue and the

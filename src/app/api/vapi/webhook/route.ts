@@ -223,6 +223,24 @@ export async function POST(req: NextRequest) {
   // Flag whether Google confirmed the address (drives the dashboard ✓).
   if (validated) details.address_verified = validated.verified;
 
+  // Structured transcript for the UI timeline: keep each spoken turn's role,
+  // text, and start time (seconds from call start) so the dashboard can show a
+  // timestamp per line and surface gaps where the assistant was slow to answer.
+  // Drop the system prompt; keep only spoken turns.
+  type VapiMsg = { role?: string; message?: string; secondsFromStart?: number };
+  const rawMessages: VapiMsg[] =
+    (artifact?.messages as VapiMsg[] | undefined) ??
+    (call?.artifact?.messages as VapiMsg[] | undefined) ??
+    [];
+  const transcriptMessages = rawMessages
+    .filter((m) => m && m.role !== "system" && (m.message ?? "").trim() !== "")
+    .map((m) => ({
+      role: m.role ?? null,
+      message: m.message ?? "",
+      secondsFromStart:
+        typeof m.secondsFromStart === "number" ? m.secondsFromStart : null,
+    }));
+
   // 2) Store the call.
   const { data: callRow, error: callErr } = await supabase
     .from("calls")
@@ -249,6 +267,7 @@ export async function POST(req: NextRequest) {
         artifact?.recording?.url ??
         null,
       transcript: artifact?.transcript ?? message?.transcript ?? null,
+      messages: transcriptMessages.length ? transcriptMessages : null,
     })
     .select("id")
     .single();

@@ -42,32 +42,45 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const businessId = process.env.DEFAULT_BUSINESS_ID ?? null;
-  if (!businessId) {
-    return NextResponse.json({ ok: true, warn: "no business" });
-  }
-
   const supabase = createSupabaseAdmin();
 
-  // Tag the blocked call with its source. Prefer an explicit source passed by
-  // the Studio flow; otherwise match the dialed number against each source's
-  // configured phone_number (last 10 digits, so formatting doesn't matter).
+  // --- Identify the tenant from the dialed business number. ---
+  // Each Twilio number belongs to exactly one business (sources.phone_number),
+  // so the number the caller dialed ({{trigger.call.To}}) tells us which tenant
+  // this spam call is for. Matching on the dialed number (across ALL
+  // businesses, not a hardcoded default) is what keeps blocked calls from
+  // different Twilio accounts in their own dashboards. An unregistered number
+  // is recorded nowhere (no default-tenant fallback), so no account ever
+  // receives another account's spam.
+  let businessId: string | null = null;
   let source: string | null = sourceIn?.trim() || null;
-  if (!source && to) {
-    const dialed = to.replace(/\D/g, "").slice(-10);
-    if (dialed) {
-      const { data: srcs } = await supabase
-        .from("sources")
-        .select("label, phone_number")
-        .eq("business_id", businessId);
-      const match = (srcs ?? []).find(
-        (s) =>
-          ((s.phone_number as string | null) || "")
-            .replace(/\D/g, "")
-            .slice(-10) === dialed
-      );
-      source = (match?.label as string | null) || null;
+
+  const dialed = (to ?? "").replace(/\D/g, "").slice(-10);
+  if (dialed) {
+    const { data: srcs } = await supabase
+      .from("sources")
+      .select("business_id, label, phone_number");
+    const match = (srcs ?? []).find(
+      (s) =>
+        ((s.phone_number as string | null) || "")
+          .replace(/\D/g, "")
+          .slice(-10) === dialed
+    );
+    if (match) {
+      businessId = (match.business_id as string | null) ?? null;
+      if (!source) source = (match.label as string | null) || null;
     }
+  }
+
+  // No fallback: if the dialed number is not registered to any business's
+  // source, do NOT record the spam anywhere. Filing it under a default tenant
+  // would put one account's spam on another. Register the Twilio number as a
+  // source (Settings -> Sources) to start capturing its blocked calls.
+  if (!businessId) {
+    console.warn("blocked: dialed number matched no source; not recording", {
+      to,
+    });
+    return NextResponse.json({ ok: true, warn: "no source match" });
   }
 
   const { error } = await supabase.from("calls").insert({
