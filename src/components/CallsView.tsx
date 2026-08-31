@@ -86,6 +86,27 @@ function isRealPhone(s?: string | null) {
   return !!s && (s || "").replace(/\D/g, "").length >= 7;
 }
 
+// Normalized last-10-digit key for a phone number; "" if not a real number.
+// Used to count how many times the same caller has called.
+function phoneKey(s?: string | null): string {
+  const d = (s || "").replace(/\D/g, "");
+  return d.length >= 7 ? d.slice(-10) : "";
+}
+
+// Small "N calls" pill shown next to a caller's number when that same number
+// has called more than once. Hidden for first-time callers (count < 2).
+function RepeatBadge({ count }: { count?: number }) {
+  if (!count || count < 2) return null;
+  return (
+    <span
+      title={`This number has called ${count} times`}
+      className="flex-none inline-block rounded-full bg-amber-100 text-amber-700 text-[11px] font-medium px-1.5 py-0.5"
+    >
+      {count} calls
+    </span>
+  );
+}
+
 function fmtDuration(s: number | null) {
   if (!s) return "—";
   const m = Math.floor(s / 60);
@@ -286,12 +307,14 @@ function CallCard({
   call,
   businessName,
   defaultCallback,
+  repeatCount,
   open,
   onToggle,
 }: {
   call: Call;
   businessName: string;
   defaultCallback?: string | null;
+  repeatCount?: number;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -363,15 +386,17 @@ function CallCard({
             <div className="font-medium truncate">
               From: {call.to_number || "—"}
             </div>
-            <div className="text-sm text-neutral-500 truncate">
-              To: {call.from_number || "—"}
+            <div className="text-sm text-neutral-500 truncate flex items-center gap-1">
+              <span className="truncate">To: {call.from_number || "—"}</span>
+              <RepeatBadge count={repeatCount} />
             </div>
           </div>
         ) : (
         <div className="min-w-0">
           <div className="font-medium truncate">{name}</div>
-          <div className="text-sm text-neutral-500 truncate">
-            {call.from_number || "—"}
+          <div className="text-sm text-neutral-500 truncate flex items-center gap-1">
+            <span className="truncate">{call.from_number || "—"}</span>
+            <RepeatBadge count={repeatCount} />
           </div>
           {secondNumber && (
             <div className="text-sm text-neutral-500 truncate">
@@ -393,8 +418,7 @@ function CallCard({
             nothing (duration + cost stay in the date column). */}
         {isBlocked ? (
           <div className="min-w-0 text-sm text-neutral-500 truncate">
-            {call.status}
-            {call.ended_reason ? ` · ${call.ended_reason}` : ""}
+            {call.ended_reason || "—"}
           </div>
         ) : isPlainSpam || isCallback ? (
           <div className="min-w-0" />
@@ -474,13 +498,15 @@ function CallCard({
                 <div className="font-semibold text-neutral-900 truncate">
                   From: {call.to_number || "—"}
                 </div>
-                <div className="text-sm text-neutral-500 truncate">
-                  To: {call.from_number || "—"}
+                <div className="text-sm text-neutral-500 truncate flex items-center gap-1">
+                  <span className="truncate">To: {call.from_number || "—"}</span>
+                  <RepeatBadge count={repeatCount} />
                 </div>
               </>
             ) : (
-              <div className="font-semibold text-neutral-900 truncate">
-                {call.from_number || "—"}
+              <div className="font-semibold text-neutral-900 truncate flex items-center gap-1">
+                <span className="truncate">{call.from_number || "—"}</span>
+                <RepeatBadge count={repeatCount} />
               </div>
             )}
           </div>
@@ -502,8 +528,7 @@ function CallCard({
             Duration + Cost. */}
         {isCallback ? null : isBlocked ? (
           <div className="text-sm text-neutral-500">
-            {call.status}
-            {call.ended_reason ? ` · ${call.ended_reason}` : ""}
+            {call.ended_reason || "—"}
           </div>
         ) : isPlainSpam ? (
           <div className="grid grid-cols-2 gap-2 text-sm">
@@ -984,6 +1009,20 @@ export default function CallsView({
     });
   }
 
+  // How many times each caller (client number) has called in, keyed by
+  // normalized last-10 digits. Outbound Callback rows are excluded so the
+  // count reflects inbound calls only.
+  const callerCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of calls) {
+      if (c.source === "Callback") continue;
+      const key = phoneKey(c.from_number);
+      if (!key) continue;
+      m.set(key, (m.get(key) ?? 0) + 1);
+    }
+    return m;
+  }, [calls]);
+
   const kpis = useMemo(() => {
     const uniq = new Set(
       calls
@@ -1209,6 +1248,7 @@ export default function CallsView({
               call={call}
               businessName={businessName}
               defaultCallback={defaultCallback}
+              repeatCount={callerCounts.get(phoneKey(call.from_number)) ?? 0}
               open={openIds.has(call.id)}
               onToggle={() => toggle(call.id)}
             />
