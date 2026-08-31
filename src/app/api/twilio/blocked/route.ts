@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
     source,
     duration_sec: 0,
     status: "blocked",
-    ended_reason: "Caller did not press 1 to be connected, likely a spam caller",
+    ended_reason: "Caller did not press 1 to be connected",
     spam: true,
   });
 
