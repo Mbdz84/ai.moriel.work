@@ -57,12 +57,12 @@ export default async function DashboardPage({
   const range =
     sp.from && sp.to
       ? { start: new Date(sp.from), end: new Date(sp.to) }
-      : computeRange(sp.range ?? "this_month");
+      : computeRange(sp.range ?? "last_7_days");
 
   const { data: calls } = await supabase
     .from("calls")
     .select(
-      "id, from_number, to_number, duration_sec, cost, status, ended_reason, recording_url, transcript, messages, created_at, spam, source, jobs(*)"
+      "id, assistant_id, from_number, to_number, duration_sec, cost, status, ended_reason, recording_url, transcript, messages, created_at, spam, source, jobs(*)"
     )
     .eq("business_id", businessId)
     .gte("created_at", range.start.toISOString())
@@ -70,7 +70,31 @@ export default async function DashboardPage({
     .order("created_at", { ascending: false })
     .limit(200);
 
-  const rows = (calls ?? []) as Call[];
+  const rowsRaw = (calls ?? []) as (Call & { assistant_id?: string | null })[];
+
+  // Map each source (by assistant_id) to the number we text from — the
+  // source's outbound SMS number, else its inbound line. Used to prefill the
+  // "From" in the Send SMS dialog so it shows the source's own number.
+  const { data: sourceRows } = await supabase
+    .from("sources")
+    .select("assistant_id, from_number, phone_number")
+    .eq("business_id", businessId);
+  const sourceNumberByAssistant = new Map<string, string>();
+  for (const sr of (sourceRows ?? []) as {
+    assistant_id: string | null;
+    from_number: string | null;
+    phone_number: string | null;
+  }[]) {
+    if (!sr.assistant_id) continue;
+    const num = sr.from_number || sr.phone_number;
+    if (num) sourceNumberByAssistant.set(sr.assistant_id, num);
+  }
+  const rows: Call[] = rowsRaw.map((r) => ({
+    ...r,
+    source_phone: r.assistant_id
+      ? sourceNumberByAssistant.get(r.assistant_id) ?? null
+      : null,
+  }));
 
   // Default number to ring when returning a call (set on Company settings).
   const { data: biz } = await supabase

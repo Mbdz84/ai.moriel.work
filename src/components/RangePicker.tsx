@@ -10,7 +10,7 @@ export default function RangePicker() {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const current = sp.get("range") ?? "this_month";
+  const current = sp.get("range") ?? "last_7_days";
 
   const [cf, setCf] = useState(sp.get("cf") ?? "");
   const [ct, setCt] = useState(sp.get("ct") ?? "");

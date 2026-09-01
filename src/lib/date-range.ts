@@ -3,6 +3,7 @@
 // timezone (the picker passes explicit ISO timestamps to the server).
 
 export const RANGE_LABELS: Record<string, string> = {
+  last_7_days: "Last 7 days",
   today: "Today",
   yesterday: "Yesterday",
   this_week: "This week",
@@ -44,6 +45,12 @@ export function computeRange(
 ): { start: Date; end: Date } {
   const now = new Date();
   switch (key) {
+    case "last_7_days": {
+      // Today plus the previous 6 calendar days = 7 days, always through now.
+      const s7 = startOfDay(now);
+      s7.setDate(s7.getDate() - 6);
+      return { start: s7, end: endOfDay(now) };
+    }
     case "today":
       return { start: startOfDay(now), end: endOfDay(now) };
     case "yesterday": {
@@ -79,8 +86,9 @@ export function computeRange(
         end: to ? endOfDay(parseLocalDate(to)) : endOfDay(now),
       };
     default: {
-      const s = new Date(now.getFullYear(), now.getMonth(), 1);
-      return { start: startOfDay(s), end: endOfDay(now) };
+      const s7 = startOfDay(now);
+      s7.setDate(s7.getDate() - 6);
+      return { start: s7, end: endOfDay(now) };
     }
   }
 }

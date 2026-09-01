@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import CallbackButton from "./CallbackButton";
+import SendSmsButton from "./SendSmsButton";
 
 export type Job = {
   customer_name: string | null;
@@ -32,6 +33,7 @@ export type Call = {
   created_at: string;
   spam: boolean | null;
   source: string | null;
+  source_phone: string | null;
   jobs: Job[];
 };
 
@@ -601,6 +603,15 @@ function CallCard({
                 className="rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2 py-1 whitespace-nowrap"
               />
             )}
+            {canCallBack && (
+              <SendSmsButton
+                callId={call.id}
+                toNumber={clientNumber}
+                fromNumber={call.source_phone || call.to_number}
+                label="SMS"
+                className="rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-2 py-1 whitespace-nowrap"
+              />
+            )}
             <button
               onClick={copy}
               title={sms}
@@ -686,6 +697,13 @@ function CallCard({
                     callId={call.id}
                     clientNumber={clientNumber}
                     defaultNumber={defaultCallback}
+                  />
+                )}
+                {canCallBack && (
+                  <SendSmsButton
+                    callId={call.id}
+                    toNumber={clientNumber}
+                    fromNumber={call.source_phone || call.to_number}
                   />
                 )}
                 <button
