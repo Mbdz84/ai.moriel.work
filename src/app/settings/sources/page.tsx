@@ -5,6 +5,7 @@ import { listVapiAssistants, getAssistantPhoneNumbers } from "@/lib/vapi";
 import { listTwilioNumbers } from "@/lib/twilio";
 import SettingsNav from "@/components/SettingsNav";
 import SourceCard, { type SourceCfg } from "@/components/SourceCard";
+import SourcesClient from "@/components/SourcesClient";
 import { saveSources, assignAssistant } from "./actions";
 
 export default async function SourcesPage({
@@ -113,28 +114,14 @@ export default async function SourcesPage({
             : " Ask your administrator to assign a voice agent to your account."}
         </p>
       ) : (
-        <form action={saveSources} className="space-y-4">
-          <div className="space-y-4">
-            {assistants.map((a) => (
-              <SourceCard
-                key={`${a.platform}:${a.id}`}
-                assistant={a}
-                platform={a.platform}
-                cfg={cfgFor.get(a.id)}
-                accountNumber={accountNumber}
-                assignedNumber={phoneByAssistant[a.id]?.number || ""}
-                assignedProvider={phoneByAssistant[a.id]?.provider || ""}
-                twilioNumbers={twilioNumbers}
-              />
-            ))}
-          </div>
-          <button
-            type="submit"
-            className="rounded bg-black text-white px-4 py-2 text-sm"
-          >
-            Save sources
-          </button>
-        </form>
+        <SourcesClient
+          assistants={assistants}
+          cfgFor={Object.fromEntries(cfgFor)}
+          accountNumber={accountNumber}
+          phoneByAssistant={phoneByAssistant}
+          twilioNumbers={twilioNumbers}
+          saveSources={saveSources}
+        />
       )}
 
       {superAdmin && unassigned.length > 0 && (

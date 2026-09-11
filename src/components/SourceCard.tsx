@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import NumberSelect, { type TwilioNumber } from "./NumberSelect";
 
 export type SourceCfg = {
@@ -42,6 +42,7 @@ export default function SourceCard({
   assignedProvider = "",
   platform = "vapi",
   twilioNumbers = [],
+  expandOverride = null,
 }: {
   assistant: { id: string; name: string };
   cfg?: SourceCfg;
@@ -50,6 +51,7 @@ export default function SourceCard({
   assignedProvider?: string;
   platform?: "vapi";
   twilioNumbers?: TwilioNumber[];
+  expandOverride?: boolean | null;
 }) {
   const platformLabel = "Vapi";
   const platformClass = "bg-sky-100 text-sky-700";
@@ -70,6 +72,9 @@ export default function SourceCard({
   const [numbers, setNumbers] = useState<string[]>(initialNumbers);
   const [showNumbers, setShowNumbers] = useState(initialNumbers.length > 0);
   const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    if (expandOverride !== null) setCollapsed(!expandOverride);
+  }, [expandOverride]);
   const [callerOn, setCallerOn] = useState(Boolean(cfg?.caller_sms_enabled));
   const [jsonOn, setJsonOn] = useState(Boolean(cfg?.extra_json_enabled));
   const initFormat = cfg?.extra_json_format || "crm";
