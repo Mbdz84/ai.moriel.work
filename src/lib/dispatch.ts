@@ -216,6 +216,10 @@ function buildCrmJobBody(
   if (description) body.description = description;
   if (jobType) body.jobType = jobType;
   if (externalId) body.externalId = externalId;
+  // Full call transcript → saved by the CRM as an "AI call transcript" log
+  // on the job (hidden from technicians there).
+  const transcript = (opts?.call?.transcript || "").trim();
+  if (transcript) body.transcript = transcript;
   return body;
 }
 
